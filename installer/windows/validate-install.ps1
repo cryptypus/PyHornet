@@ -12,6 +12,12 @@ if (!(Test-Path $Cli)) {
 if (!(Test-Path $Studio)) {
     throw "pyhornet-studio.exe not found in $InstallDir\studio"
 }
+foreach ($sub in @("cli", "studio")) {
+    $dll = Join-Path $InstallDir "$sub\executor.dll"
+    if (!(Test-Path $dll)) {
+        Write-Warning "executor.dll not found in $InstallDir\$sub (native runtime bridge unavailable)"
+    }
+}
 
 Write-Output "Validating PyHornet installation in $InstallDir..."
 & $Cli --version

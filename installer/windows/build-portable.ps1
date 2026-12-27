@@ -1,5 +1,6 @@
 param(
     [string]$Arch = "x64",
+    [string]$Version = "0.1.0",
     [string]$Profile = "release",
     [string]$OutDir = "dist"
 )
@@ -7,7 +8,7 @@ param(
 $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $StageDir = Join-Path $RepoRoot "$OutDir\PyHornet-portable-$Arch"
-$ZipPath = Join-Path $RepoRoot "$OutDir\PyHornet-0.1.0-portable-$Arch.zip"
+$ZipPath = Join-Path $RepoRoot "$OutDir\PyHornet-$Version-portable-$Arch.zip"
 
 if (Test-Path $StageDir) { Remove-Item $StageDir -Recurse -Force }
 New-Item -ItemType Directory -Path (Join-Path $StageDir "cli") -Force | Out-Null
@@ -38,6 +39,7 @@ if ($ExecutorDll) {
 
 Copy-Item (Join-Path $RepoRoot "assets\icons\pyhornet.ico") (Join-Path $StageDir "assets\pyhornet.ico")
 Copy-Item (Join-Path $RepoRoot "python-agent") (Join-Path $StageDir "python-agent") -Recurse
+Copy-Item (Join-Path $RepoRoot "docs") (Join-Path $StageDir "docs") -Recurse
 Copy-Item (Join-Path $RepoRoot "examples") (Join-Path $StageDir "examples") -Recurse
 Copy-Item (Join-Path $RepoRoot "README.md") $StageDir
 Copy-Item (Join-Path $RepoRoot "LICENSE") $StageDir
