@@ -4,6 +4,7 @@ Simple guides and use cases linked to the source files, CLI commands, and exampl
 
 | Document | Covers |
 | --- | --- |
+| [Runtime Inspector](runtime-inspector.md) | 4-panel live explorer for modules, classes, functions, globals, redacted strings, and source code |
 | [Runtime Injection](runtime-injection.md) | Attaching to running Python processes, executing Python code/payloads, `executor.dll`, and zero-dependency stdlib fallback |
 | [Debugging](debugging.md) | Launching `.py`/`.pyw` scripts and supported `.exe` bundles, breakpoints, stepping, variable editing, console output, and attaching |
 | [CLI Reference](cli-reference.md) | Every `pyhornet` command (`scan`, `detect`, `inspect`, `runtimes`, `debug`, `inject`, `workflow`, `logs`, `doctor`) |
