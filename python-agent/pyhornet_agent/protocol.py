@@ -7,7 +7,7 @@ import socket
 import struct
 import threading
 import uuid
-from typing import Any, Optional
+from typing import Any
 
 IPC_PROTOCOL_VERSION = 1
 MAX_IPC_FRAME_BYTES = 2 * 1024 * 1024
@@ -33,6 +33,12 @@ class IpcClient:
         frame = struct.pack("<I", len(body)) + body
         with self._lock:
             self._sock.sendall(frame)
+
+    def __enter__(self) -> IpcClient:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
 
     def close(self) -> None:
         try:

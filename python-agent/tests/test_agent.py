@@ -19,7 +19,7 @@ from pyhornet_agent.attach_server import (
 from pyhornet_agent.dap_server import StdlibDapServer
 from pyhornet_agent.events import EventCollector
 from pyhornet_agent.profiler import RuntimeProfiler
-from pyhornet_agent.protocol import redact_mapping
+from pyhornet_agent.protocol import IpcClient, redact_mapping
 
 
 class _DapTestClient:
@@ -54,10 +54,38 @@ class _DapTestClient:
 
 class TestPyHornetAgent(unittest.TestCase):
     def test_secret_redaction(self) -> None:
-        redacted = redact_mapping({"api_key": "sk-1234", "db_password": "pw", "count": 5})
+        redacted = redact_mapping({
+            "api_key": "sk-1234",
+            "db_password": "pw",
+            "session_cookie": "abc",
+            "count": 5,
+        })
         self.assertEqual(redacted["api_key"], "[REDACTED]")
         self.assertEqual(redacted["db_password"], "[REDACTED]")
+        self.assertEqual(redacted["session_cookie"], "[REDACTED]")
         self.assertEqual(redacted["count"], 5)
+
+    def test_ipc_client_context_manager(self) -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            port = srv.getsockname()[1]
+            received: list[bytes] = []
+
+            def accept_once() -> None:
+                with srv.accept()[0] as conn:
+                    received.append(conn.recv(4096))
+
+            t = threading.Thread(target=accept_once, daemon=True)
+            t.start()
+            with IpcClient(port) as client:
+                client.send("ping", {"ok": True})
+            t.join(timeout=2.0)
+            self.assertTrue(received and len(received[0]) > 4)
+            length = int.from_bytes(received[0][:4], "little")
+            body = json.loads(received[0][4 : 4 + length].decode("utf-8"))
+            self.assertEqual(body["kind"], "ping")
+            self.assertEqual(body["payload"], {"ok": True})
 
     def test_event_collector_levels(self) -> None:
         collector = EventCollector(level="detailed")
@@ -154,7 +182,7 @@ class TestPyHornetAgent(unittest.TestCase):
                     self.assertEqual(direct["stdout"].strip(), "ok")
                     self.assertEqual(direct["return_value"], "42")
 
-                    # Connect over loopback (no auth token required under --debuggable simplified auth)
+                    # Connect over loopback (no auth token required)
                     with socket.create_connection(("127.0.0.1", server.port), timeout=3.0) as bad:
                         _send_frame(bad, {
                             "id": "1",
