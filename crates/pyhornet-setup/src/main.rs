@@ -134,12 +134,18 @@ fn resolve_default_dir(flags: &CliFlags) -> PathBuf {
     if let Some(dir) = &flags.install_dir {
         return dir.clone();
     }
+    if let Some(scope) = flags.scope {
+        if let Some(existing) = detect_existing_install_dir(scope) {
+            return PathBuf::from(existing);
+        }
+        return InstallOptions::default_install_dir(scope);
+    }
     if let Some(existing) = detect_existing_install_dir(InstallScope::Machine)
         .or_else(|| detect_existing_install_dir(InstallScope::User))
     {
         return PathBuf::from(existing);
     }
-    PathBuf::from(r"C:\Program Files\PyHornet")
+    InstallOptions::default_install_dir(InstallScope::Machine)
 }
 
 fn infer_scope(dir: &Path, explicit: Option<InstallScope>) -> InstallScope {
