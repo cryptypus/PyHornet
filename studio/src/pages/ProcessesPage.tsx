@@ -1,19 +1,23 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { RefreshCw, Search, ChevronDown, ChevronUp, Link2 } from "lucide-react";
+import { RefreshCw, Search, ChevronDown, ChevronUp, Link2, ScanSearch, Zap, X } from "lucide-react";
 import { backend, formatBytes } from "../lib/tauri";
 import { DEFAULT_PREFERENCES, useWorkspace } from "../lib/workspace";
 import type { ProcessDetail, ProcessInfo } from "../types";
 import { Badge, Button, EmptyState, ErrorBanner, Input, PanelHeader } from "../components/ui/Primitives";
+import { copyToClipboard, showElementContextMenu } from "../components/ui/ContextMenu";
 import { ResizeHandle } from "../components/ui/SplitPane";
 
-export const ProcessesPage: React.FC<{ onAttachInDebugger?: (pid: number) => void }> = ({
-  onAttachInDebugger,
-}) => {
+export const ProcessesPage: React.FC<{
+  onAttachInDebugger?: (pid: number) => void;
+  onInspectRuntime?: (pid: number) => void;
+  onInjectProcess?: (pid: number) => void;
+}> = ({ onAttachInDebugger, onInspectRuntime, onInjectProcess }) => {
   const { prefs, setPanelSize, updatePrefs } = useWorkspace();
   const [processes, setProcesses] = useState<ProcessInfo[]>([]);
   const [selectedPid, setSelectedPid] = useState<number | null>(null);
   const [detail, setDetail] = useState<ProcessDetail | null>(null);
   const [query, setQuery] = useState("");
+  const [detailFilter, setDetailFilter] = useState("");
   const [detailTab, setDetailTab] = useState<"modules" | "threads" | "warnings">("modules");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,6 +129,69 @@ export const ProcessesPage: React.FC<{ onAttachInDebugger?: (pid: number) => voi
                       if (window.getSelection()?.toString()) return;
                       void selectProcess(p.pid);
                     }}
+                    onContextMenu={(e) =>
+                      showElementContextMenu(e, [
+                        {
+                          items: [
+                            {
+                              id: `proc-inject-${p.pid}`,
+                              label: "Inject Code / Payloads",
+                              icon: Zap,
+                              disabled: !p.attachment_compatible || !onInjectProcess,
+                              onSelect: () => onInjectProcess?.(p.pid),
+                            },
+                            {
+                              id: `proc-inspect-rt-${p.pid}`,
+                              label: "Open Runtime Inspector",
+                              icon: ScanSearch,
+                              disabled: !p.attachment_compatible || !onInspectRuntime,
+                              onSelect: () => onInspectRuntime?.(p.pid),
+                            },
+                            {
+                              id: `proc-attach-${p.pid}`,
+                              label: "Attach Debugger",
+                              icon: Link2,
+                              disabled: !p.attachment_compatible || !onAttachInDebugger,
+                              onSelect: () => onAttachInDebugger?.(p.pid),
+                            },
+                            {
+                              id: `proc-detail-${p.pid}`,
+                              label: "Inspect Modules & Threads",
+                              onSelect: () => void selectProcess(p.pid),
+                            },
+                            {
+                              id: `proc-refresh-${p.pid}`,
+                              label: "Refresh Process List",
+                              icon: RefreshCw,
+                              onSelect: () => void scan(),
+                            },
+                          ],
+                        },
+                        {
+                          items: [
+                            {
+                              id: `proc-copy-pid-${p.pid}`,
+                              label: `Copy PID (${p.pid})`,
+                              onSelect: () => void copyToClipboard(String(p.pid)),
+                            },
+                            {
+                              id: `proc-copy-exe-${p.pid}`,
+                              label: "Copy Executable Path",
+                              onSelect: () => void copyToClipboard(p.executable_path),
+                            },
+                            ...(p.command_line
+                              ? [
+                                  {
+                                    id: `proc-copy-cmd-${p.pid}`,
+                                    label: "Copy Command Line",
+                                    onSelect: () => void copyToClipboard(p.command_line!),
+                                  },
+                                ]
+                              : []),
+                          ],
+                        },
+                      ])
+                    }
                     className={`cursor-pointer ${
                       selectedPid === p.pid ? "bg-selected" : "hover:bg-hover"
                     }`}
@@ -145,24 +212,54 @@ export const ProcessesPage: React.FC<{ onAttachInDebugger?: (pid: number) => voi
                       {p.executable_path}
                     </td>
                     <td className="px-3 py-1 text-right">
-                      {onAttachInDebugger && (
-                        <Button
-                          size="xs"
-                          variant={p.attachment_compatible ? "primary" : "ghost"}
-                          disabled={!p.attachment_compatible}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onAttachInDebugger(p.pid);
-                          }}
-                          title={
-                            p.attachment_compatible
-                              ? "Attach debugger to this process"
-                              : "No detectable Python runtime"
-                          }
-                        >
-                          <Link2 className="w-3 h-3" /> Attach
-                        </Button>
-                      )}
+                      <div className="inline-flex items-center gap-1">
+                        {onInjectProcess && (
+                          <Button
+                            size="xs"
+                            variant="default"
+                            disabled={!p.attachment_compatible}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onInjectProcess(p.pid);
+                            }}
+                            title="Inject Python code or payloads"
+                          >
+                            <Zap className="w-3 h-3" /> Inject
+                          </Button>
+                        )}
+                        {onInspectRuntime && (
+                          <Button
+                            size="xs"
+                            variant="default"
+                            disabled={!p.attachment_compatible}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onInspectRuntime(p.pid);
+                            }}
+                            title="Open Runtime Inspector for this process"
+                          >
+                            <ScanSearch className="w-3 h-3" /> Inspect
+                          </Button>
+                        )}
+                        {onAttachInDebugger && (
+                          <Button
+                            size="xs"
+                            variant={p.attachment_compatible ? "primary" : "ghost"}
+                            disabled={!p.attachment_compatible}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAttachInDebugger(p.pid);
+                            }}
+                            title={
+                              p.attachment_compatible
+                                ? "Attach debugger to this process"
+                                : "No detectable Python runtime"
+                            }
+                          >
+                            <Link2 className="w-3 h-3" /> Attach
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -201,6 +298,14 @@ export const ProcessesPage: React.FC<{ onAttachInDebugger?: (pid: number) => voi
                 }
                 right={
                   <div className="flex items-center gap-1">
+                    {detail && detailTab !== "warnings" && (
+                      <Input
+                        value={detailFilter}
+                        onChange={(e) => setDetailFilter(e.target.value)}
+                        placeholder={`Filter ${detailTab}...`}
+                        className="w-36 h-5 text-2xs mr-1"
+                      />
+                    )}
                     {(["modules", "threads", "warnings"] as const).map((t) => (
                       <Button
                         key={t}
@@ -213,6 +318,13 @@ export const ProcessesPage: React.FC<{ onAttachInDebugger?: (pid: number) => voi
                         {detail && t === "threads" ? ` (${detail.threads.length})` : ""}
                       </Button>
                     ))}
+                    <button
+                      onClick={() => setInspectorOpen(false)}
+                      title="Close Inspector (reopen from toolbar)"
+                      className="ml-1 p-0.5 text-fg-muted hover:text-fg-primary"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 }
               />
@@ -228,7 +340,12 @@ export const ProcessesPage: React.FC<{ onAttachInDebugger?: (pid: number) => voi
                 ) : detailTab === "modules" ? (
                   <table className="w-full border-collapse">
                     <tbody className="divide-y divide-border-subtle">
-                      {detail.modules.map((m, idx) => (
+                      {detail.modules
+                        .filter((m) => {
+                          const q = detailFilter.trim().toLowerCase();
+                          return !q || m.name.toLowerCase().includes(q) || m.path.toLowerCase().includes(q);
+                        })
+                        .map((m, idx) => (
                         <tr key={`${m.name}-${idx}`} className="hover:bg-hover">
                           <td className="px-3 py-1 text-fg-primary w-56">{m.name}</td>
                           <td className="px-3 py-1 text-fg-secondary">{m.path}</td>
@@ -245,7 +362,12 @@ export const ProcessesPage: React.FC<{ onAttachInDebugger?: (pid: number) => voi
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border-subtle">
-                      {detail.threads.map((th) => (
+                      {detail.threads
+                        .filter((th) => {
+                          const q = detailFilter.trim().toLowerCase();
+                          return !q || String(th.thread_id).includes(q) || String(th.base_priority).includes(q);
+                        })
+                        .map((th) => (
                         <tr key={th.thread_id}>
                           <td className="px-3 py-1 text-accent-bright">{th.thread_id}</td>
                           <td className="px-3 py-1">{th.base_priority}</td>

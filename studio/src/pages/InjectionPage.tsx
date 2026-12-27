@@ -43,6 +43,7 @@ import {
   Select,
 } from "../components/ui/Primitives";
 import { ResizeHandle } from "../components/ui/SplitPane";
+import { showElementContextMenu, copyToClipboard } from "../components/ui/ContextMenu";
 
 const CATEGORY_LABELS: Record<PayloadCategory | "all", string> = {
   all: "All Categories",
@@ -126,7 +127,9 @@ function clientStateModifyingHeuristic(code: string): boolean {
   return patterns.some((p) => lower.includes(p));
 }
 
-export const InjectionPage: React.FC = () => {
+export const InjectionPage: React.FC<{
+  initialPidRequest?: { pid: number; nonce: number } | null;
+}> = ({ initialPidRequest }) => {
   const { prefs, activeThemeId, setPanelSize } = useWorkspace();
 
   // Process & attachment state
@@ -222,6 +225,14 @@ export const InjectionPage: React.FC = () => {
     void refreshProcesses();
     void refreshPayloadsAndHistory();
   }, [refreshProcesses, refreshPayloadsAndHistory]);
+
+  useEffect(() => {
+    if (initialPidRequest?.pid) {
+      setSelectedPid(initialPidRequest.pid);
+      void handleAttach(initialPidRequest.pid);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPidRequest?.nonce, initialPidRequest?.pid]);
 
   const selectedProcess = useMemo(
     () => processes.find((p) => p.pid === selectedPid) ?? null,
@@ -699,6 +710,45 @@ export const InjectionPage: React.FC = () => {
                     <div
                       key={p.pid}
                       onClick={() => setSelectedPid(p.pid)}
+                      onContextMenu={(e) =>
+                        showElementContextMenu(e, [
+                          {
+                            items: [
+                              isAttached
+                                ? {
+                                    id: `inj-det-${p.pid}`,
+                                    label: "Disconnect",
+                                    icon: Unplug,
+                                    onSelect: () => void handleDisconnect(),
+                                  }
+                                : {
+                                    id: `inj-att-${p.pid}`,
+                                    label: "Attach for Injection",
+                                    icon: Link2,
+                                    disabled: !p.attachable,
+                                    onSelect: () => void handleAttach(p.pid),
+                                  },
+                              {
+                                id: `inj-copy-pid-${p.pid}`,
+                                label: `Copy PID (${p.pid})`,
+                                icon: Copy,
+                                onSelect: () => void copyToClipboard(String(p.pid)),
+                              },
+                              {
+                                id: `inj-copy-exe-${p.pid}`,
+                                label: "Copy Executable Path",
+                                onSelect: () => void copyToClipboard(p.executable_path),
+                              },
+                              {
+                                id: `inj-ref-${p.pid}`,
+                                label: "Refresh Processes",
+                                icon: RefreshCw,
+                                onSelect: () => void refreshProcesses(),
+                              },
+                            ],
+                          },
+                        ])
+                      }
                       className={`px-2.5 py-1.5 cursor-pointer flex items-center justify-between gap-2 text-xs ${
                         isSelected ? "bg-selected" : "hover:bg-hover"
                       }`}

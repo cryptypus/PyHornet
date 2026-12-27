@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { listen } from "@tauri-apps/api/event";
 import {
   LayoutGrid,
   Cpu,
+  ScanSearch,
   FolderKanban,
   FileSearch,
   Bug,
@@ -22,44 +24,109 @@ import {
   Minus,
   Square,
   X,
+  Plus,
   Play,
+  ShieldAlert,
+  ShieldCheck,
 } from "lucide-react";
 import type { NavPageId, PythonRuntimeInfo, RuntimeEvent } from "./types";
 import { backend, isTauriRuntime } from "./lib/tauri";
 import { DEFAULT_PREFERENCES, useWorkspace } from "./lib/workspace";
 import { THEMES } from "./lib/themes";
 import { ResizeHandle } from "./components/ui/SplitPane";
-import { GlobalContextMenu } from "./components/ui/ContextMenu";
+import {
+  GlobalContextMenu,
+  copyToClipboard,
+  showElementContextMenu,
+} from "./components/ui/ContextMenu";
 import { Button, Input, Select } from "./components/ui/Primitives";
-import { OverviewPage } from "./pages/OverviewPage";
-import { ProcessesPage } from "./pages/ProcessesPage";
-import { ProjectsPage } from "./pages/ProjectsPage";
-import { FileAnalyzerPage } from "./pages/FileAnalyzerPage";
-import { DebuggerPage } from "./pages/DebuggerPage";
-import { InjectionPage } from "./pages/InjectionPage";
-import { ProfilerPage } from "./pages/ProfilerPage";
-import { WorkflowsPage } from "./pages/WorkflowsPage";
-import { RuntimesPage } from "./pages/RuntimesPage";
-import { EventsPage } from "./pages/EventsPage";
-import { LogsAndScriptsPage } from "./pages/LogsAndScriptsPage";
-import { ExtensionsPage } from "./pages/ExtensionsPage";
-import { SettingsPage } from "./pages/SettingsPage";
+const OverviewPage = lazy(() =>
+  import("./pages/OverviewPage").then((m) => ({ default: m.OverviewPage }))
+);
+const ProcessesPage = lazy(() =>
+  import("./pages/ProcessesPage").then((m) => ({ default: m.ProcessesPage }))
+);
+const RuntimeInspectorPage = lazy(() =>
+  import("./pages/RuntimeInspectorPage").then((m) => ({ default: m.RuntimeInspectorPage }))
+);
+const ProjectsPage = lazy(() =>
+  import("./pages/ProjectsPage").then((m) => ({ default: m.ProjectsPage }))
+);
+const FileAnalyzerPage = lazy(() =>
+  import("./pages/FileAnalyzerPage").then((m) => ({ default: m.FileAnalyzerPage }))
+);
+const DebuggerPage = lazy(() =>
+  import("./pages/DebuggerPage").then((m) => ({ default: m.DebuggerPage }))
+);
+const InjectionPage = lazy(() =>
+  import("./pages/InjectionPage").then((m) => ({ default: m.InjectionPage }))
+);
+const ProfilerPage = lazy(() =>
+  import("./pages/ProfilerPage").then((m) => ({ default: m.ProfilerPage }))
+);
+const WorkflowsPage = lazy(() =>
+  import("./pages/WorkflowsPage").then((m) => ({ default: m.WorkflowsPage }))
+);
+const RuntimesPage = lazy(() =>
+  import("./pages/RuntimesPage").then((m) => ({ default: m.RuntimesPage }))
+);
+const EventsPage = lazy(() =>
+  import("./pages/EventsPage").then((m) => ({ default: m.EventsPage }))
+);
+const LogsAndScriptsPage = lazy(() =>
+  import("./pages/LogsAndScriptsPage").then((m) => ({ default: m.LogsAndScriptsPage }))
+);
+const ExtensionsPage = lazy(() =>
+  import("./pages/ExtensionsPage").then((m) => ({ default: m.ExtensionsPage }))
+);
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
+);
 
-const NAV_ITEMS: { id: NavPageId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: "overview", label: "Overview", icon: LayoutGrid },
-  { id: "processes", label: "Processes", icon: Cpu },
-  { id: "projects", label: "Projects", icon: FolderKanban },
-  { id: "analyzer", label: "File Analyzer", icon: FileSearch },
-  { id: "debugger", label: "Debugger", icon: Bug },
-  { id: "injection", label: "Runtime Injection", icon: Zap },
-  { id: "profiler", label: "Profiler", icon: Flame },
-  { id: "workflows", label: "Workflows", icon: Workflow },
-  { id: "runtimes", label: "Runtime Manager", icon: TerminalSquare },
-  { id: "events", label: "Event Monitor", icon: Activity },
-  { id: "logs", label: "Logs & Scripts", icon: ScrollText },
-  { id: "extensions", label: "Extensions", icon: Puzzle },
-  { id: "settings", label: "Settings", icon: Settings },
+interface NavItem {
+  id: NavPageId;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
+  {
+    label: "Workspace",
+    items: [
+      { id: "overview", label: "Overview", icon: LayoutGrid },
+      { id: "projects", label: "Projects", icon: FolderKanban },
+    ],
+  },
+  {
+    label: "Inspect & Debug",
+    items: [
+      { id: "processes", label: "Processes", icon: Cpu },
+      { id: "inspector", label: "Runtime Inspector", icon: ScanSearch },
+      { id: "debugger", label: "Debugger", icon: Bug },
+      { id: "injection", label: "Runtime Injection", icon: Zap },
+    ],
+  },
+  {
+    label: "Analyze",
+    items: [
+      { id: "analyzer", label: "File Analyzer", icon: FileSearch },
+      { id: "profiler", label: "Profiler", icon: Flame },
+      { id: "workflows", label: "Workflows", icon: Workflow },
+      { id: "events", label: "Event Monitor", icon: Activity },
+    ],
+  },
+  {
+    label: "System",
+    items: [
+      { id: "runtimes", label: "Runtime Manager", icon: TerminalSquare },
+      { id: "logs", label: "Logs & Scripts", icon: ScrollText },
+      { id: "extensions", label: "Extensions", icon: Puzzle },
+      { id: "settings", label: "Settings", icon: Settings },
+    ],
+  },
 ];
+
+const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
 
 export const App: React.FC = () => {
   const {
@@ -79,12 +146,33 @@ export const App: React.FC = () => {
     return saved && NAV_ITEMS.some((i) => i.id === saved) ? saved : "overview";
   });
   const [openTabs, setOpenTabs] = useState<NavPageId[]>(["overview"]);
+  const [closedTabs, setClosedTabs] = useState<NavPageId[]>([]);
+  const [tabMenuOpen, setTabMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [globalDragActive, setGlobalDragActive] = useState(false);
   const [droppedDebugTarget, setDroppedDebugTarget] = useState<{ path: string; nonce: number } | null>(null);
   const [attachDebugPid, setAttachDebugPid] = useState<{ pid: number; nonce: number } | null>(null);
+  const [inspectRuntimePid, setInspectRuntimePid] = useState<{ pid: number; nonce: number } | null>(null);
+  const [injectPidRequest, setInjectPidRequest] = useState<{ pid: number; nonce: number } | null>(null);
+  const [elevated, setElevated] = useState(false);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    backend
+      .isElevated()
+      .then(setElevated)
+      .catch(() => {});
+  }, []);
+
+  const handleElevate = async () => {
+    try {
+      await backend.relaunchElevated();
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -152,20 +240,47 @@ export const App: React.FC = () => {
     };
   }, [activePage]);
 
+  // Fallback WM_DROPFILES event emitted by Rust when Studio runs elevated (Admin),
+  // where Windows UIPI blocks standard WebView2 OLE drag-and-drop from Explorer.
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+
+    listen<string[]>("pyhornet://file-drop", (event) => {
+      if (!active || activePage === "analyzer") return;
+      const dropped = event.payload?.[0];
+      if (dropped) {
+        setDroppedDebugTarget({ path: dropped, nonce: Date.now() });
+        setActivePage("debugger");
+      }
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, [activePage]);
+
   useEffect(() => {
     if (!prefs.bottomPanelVisible) return;
     backend
       .discoverRuntimes()
       .then((list) => {
         setRuntimes(list);
-        if (list.length > 0 && !termInterp) setTermInterp(list[0].executable_path);
+        setTermInterp((cur) => (cur || list.length === 0 ? cur : list[0].executable_path));
       })
       .catch(() => {});
     backend
       .listEvents(40)
       .then(setRecentEvents)
       .catch(() => {});
-  }, [prefs.bottomPanelVisible, termInterp]);
+  }, [prefs.bottomPanelVisible]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -173,11 +288,21 @@ export const App: React.FC = () => {
         e.preventDefault();
         setPaletteOpen((v) => !v);
         setPaletteQuery("");
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        setClosedTabs((prev) => {
+          if (prev.length === 0) return prev;
+          const [last, ...rest] = prev;
+          setActivePage(last);
+          setOpenTabs((tabs) => (tabs.includes(last) ? tabs : [...tabs, last]));
+          return rest;
+        });
       } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "p" || e.key.toLowerCase() === "r")) {
         // Prevent browser Print / Page Reload popups in the desktop shell
         if (isTauriRuntime()) e.preventDefault();
       } else if (e.key === "Escape") {
         setPaletteOpen(false);
+        setTabMenuOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -193,9 +318,17 @@ export const App: React.FC = () => {
     if (openTabs.length <= 1) return;
     const next = openTabs.filter((t) => t !== id);
     setOpenTabs(next);
+    setClosedTabs((prev) => [id, ...prev.filter((t) => t !== id)].slice(0, 12));
     if (activePage === id) {
       setActivePage(next[next.length - 1]);
     }
+  };
+
+  const reopenClosedTab = () => {
+    if (closedTabs.length === 0) return;
+    const [last, ...rest] = closedTabs;
+    setClosedTabs(rest);
+    navigate(last);
   };
 
   const runQuickPython = async () => {
@@ -230,7 +363,23 @@ export const App: React.FC = () => {
   const renderPage = () => {
     switch (activePage) {
       case "overview":
-        return <OverviewPage onNavigate={navigate} />;
+        return (
+          <OverviewPage
+            onNavigate={navigate}
+            onInspectRuntime={(pid) => {
+              setInspectRuntimePid({ pid, nonce: Date.now() });
+              setActivePage("inspector");
+            }}
+            onAttachInDebugger={(pid) => {
+              setAttachDebugPid({ pid, nonce: Date.now() });
+              setActivePage("debugger");
+            }}
+            onInjectProcess={(pid) => {
+              setInjectPidRequest({ pid, nonce: Date.now() });
+              setActivePage("injection");
+            }}
+          />
+        );
       case "processes":
         return (
           <ProcessesPage
@@ -238,8 +387,18 @@ export const App: React.FC = () => {
               setAttachDebugPid({ pid, nonce: Date.now() });
               setActivePage("debugger");
             }}
+            onInspectRuntime={(pid) => {
+              setInspectRuntimePid({ pid, nonce: Date.now() });
+              setActivePage("inspector");
+            }}
+            onInjectProcess={(pid) => {
+              setInjectPidRequest({ pid, nonce: Date.now() });
+              setActivePage("injection");
+            }}
           />
         );
+      case "inspector":
+        return <RuntimeInspectorPage initialPidRequest={inspectRuntimePid} />;
       case "projects":
         return <ProjectsPage />;
       case "analyzer":
@@ -252,7 +411,7 @@ export const App: React.FC = () => {
           />
         );
       case "injection":
-        return <InjectionPage />;
+        return <InjectionPage initialPidRequest={injectPidRequest} />;
       case "profiler":
         return <ProfilerPage />;
       case "workflows":
@@ -277,26 +436,56 @@ export const App: React.FC = () => {
   const sidebarNode = prefs.sidebarVisible ? (
     <nav
       style={{ width: prefs.panelSizes.sidebarWidth }}
-      className="bg-sidebar flex flex-col py-1.5 shrink-0 overflow-y-auto select-none"
+      className="bg-sidebar flex flex-col py-2 shrink-0 overflow-y-auto select-none space-y-2.5"
     >
-      {NAV_ITEMS.map((item) => {
-        const Icon = item.icon;
-        const active = activePage === item.id;
-        return (
-          <button
-            key={item.id}
-            onClick={() => navigate(item.id)}
-            className={`h-8 px-3 mx-1.5 rounded-xs flex items-center gap-2 text-xs transition-colors ${
-              active
-                ? "bg-selected text-fg-primary border-l-2 border-accent font-medium"
-                : "text-fg-secondary hover:bg-hover hover:text-fg-primary"
-            }`}
-          >
-            <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? "text-accent-bright" : "text-fg-muted"}`} />
-            <span className="truncate">{item.label}</span>
-          </button>
-        );
-      })}
+      {NAV_GROUPS.map((group) => (
+        <div key={group.label} className="space-y-0.5">
+          <div className="px-3 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+            {group.label}
+          </div>
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            const active = activePage === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => navigate(item.id)}
+                onContextMenu={(e) =>
+                  showElementContextMenu(e, [
+                    {
+                      items: [
+                        {
+                          id: `nav-open-${item.id}`,
+                          label: `Open ${item.label}`,
+                          icon: Icon,
+                          onSelect: () => navigate(item.id),
+                        },
+                        {
+                          id: `nav-copy-${item.id}`,
+                          label: "Copy View Name",
+                          onSelect: async () => {
+                            if (await copyToClipboard(item.label)) {
+                              showToast(`Copied ${item.label}`);
+                            }
+                          },
+                        },
+                      ],
+                    },
+                  ])
+                }
+                className={`h-7 px-3 mx-1.5 w-[calc(100%-12px)] rounded-xs flex items-center gap-2 text-xs transition-colors ${
+                  active
+                    ? "bg-selected text-fg-primary border-l-2 border-accent font-medium"
+                    : "text-fg-secondary hover:bg-hover hover:text-fg-primary"
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? "text-accent-bright" : "text-fg-muted"}`} />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   ) : null;
 
@@ -375,8 +564,18 @@ export const App: React.FC = () => {
             PyHornet Studio
           </span>
           <span data-tauri-drag-region className="text-2xs font-mono text-fg-muted hidden sm:inline">
-            v0.1.0
+            v0.2.0
           </span>
+          {elevated && (
+            <span
+              data-tauri-drag-region
+              title="Running with Administrator privileges"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 text-2xs font-mono font-semibold text-semantic-warn bg-semantic-warn/15 border border-semantic-warn/40 rounded-xs leading-none"
+            >
+              <ShieldCheck className="w-3 h-3" />
+              [ELEVATED]
+            </span>
+          )}
         </div>
 
         <button
@@ -392,6 +591,16 @@ export const App: React.FC = () => {
         <div className="flex items-center h-full">
           {/* Workspace layout & zoom controls */}
           <div className="flex items-center gap-1 pr-2">
+            {isTauriRuntime() && !elevated && (
+              <button
+                onClick={() => void handleElevate()}
+                title="Restart PyHornet Studio as Administrator"
+                className="h-6 px-2 inline-flex items-center gap-1 text-2xs font-medium border border-border rounded-xs bg-panel text-fg-secondary hover:text-semantic-warn hover:border-semantic-warn/50 hover:bg-hover"
+              >
+                <ShieldAlert className="w-3 h-3" />
+                Elevate
+              </button>
+            )}
             <button
               onClick={toggleSidebar}
               title={`Toggle Sidebar (Ctrl+B)`}
@@ -493,38 +702,165 @@ export const App: React.FC = () => {
 
         {/* Center Tabs + Active Page + Dockable Bottom Panel */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
-          <div className="h-7 bg-sidebar border-b border-border flex items-center overflow-x-auto shrink-0">
-            {openTabs.map((tabId) => {
-              const meta = NAV_ITEMS.find((i) => i.id === tabId)!;
-              const isCurrent = tabId === activePage;
-              return (
-                <div
-                  key={tabId}
-                  onClick={() => setActivePage(tabId)}
-                  className={`h-full px-3 flex items-center gap-2 text-2xs border-r border-border cursor-pointer select-none ${
-                    isCurrent
-                      ? "bg-app text-fg-primary border-t-2 border-t-accent"
-                      : "bg-sidebar text-fg-secondary hover:bg-hover"
-                  }`}
-                >
-                  <span>{meta.label}</span>
-                  {openTabs.length > 1 && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        closeTab(tabId);
-                      }}
-                      className="text-fg-muted hover:text-fg-primary"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
+          <div className="h-7 bg-sidebar border-b border-border flex items-center shrink-0 relative">
+            <div className="flex-1 flex items-center h-full overflow-x-auto min-w-0">
+              {openTabs.map((tabId, tabIdx) => {
+                const meta = NAV_ITEMS.find((i) => i.id === tabId)!;
+                const isCurrent = tabId === activePage;
+                return (
+                  <div
+                    key={tabId}
+                    onClick={() => setActivePage(tabId)}
+                    onContextMenu={(e) =>
+                      showElementContextMenu(e, [
+                        {
+                          items: [
+                            {
+                              id: `tab-close-${tabId}`,
+                              label: "Close Tab",
+                              disabled: openTabs.length <= 1,
+                              onSelect: () => closeTab(tabId),
+                            },
+                            {
+                              id: `tab-close-others-${tabId}`,
+                              label: "Close Other Tabs",
+                              disabled: openTabs.length <= 1,
+                              onSelect: () => {
+                                setClosedTabs((prev) => [
+                                  ...openTabs.filter((t) => t !== tabId),
+                                  ...prev,
+                                ].slice(0, 12));
+                                setOpenTabs([tabId]);
+                                setActivePage(tabId);
+                              },
+                            },
+                            {
+                              id: `tab-close-right-${tabId}`,
+                              label: "Close Tabs to the Right",
+                              disabled: tabIdx >= openTabs.length - 1,
+                              onSelect: () => {
+                                const kept = openTabs.slice(0, tabIdx + 1);
+                                const removed = openTabs.slice(tabIdx + 1);
+                                setClosedTabs((prev) => [...removed, ...prev].slice(0, 12));
+                                setOpenTabs(kept);
+                                if (!kept.includes(activePage)) setActivePage(tabId);
+                              },
+                            },
+                            {
+                              id: `tab-reopen-${tabId}`,
+                              label: "Reopen Closed Tab",
+                              shortcut: "Ctrl+Shift+T",
+                              disabled: closedTabs.length === 0,
+                              onSelect: reopenClosedTab,
+                            },
+                            {
+                              id: `tab-copy-${tabId}`,
+                              label: "Copy Tab Name",
+                              onSelect: async () => {
+                                if (await copyToClipboard(meta.label)) {
+                                  showToast(`Copied ${meta.label}`);
+                                }
+                              },
+                            },
+                          ],
+                        },
+                      ])
+                    }
+                    className={`h-full px-3 flex items-center gap-2 text-2xs border-r border-border cursor-pointer select-none shrink-0 ${
+                      isCurrent
+                        ? "bg-app text-fg-primary border-t-2 border-t-accent"
+                        : "bg-sidebar text-fg-secondary hover:bg-hover"
+                    }`}
+                  >
+                    <span>{meta.label}</span>
+                    {openTabs.length > 1 && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeTab(tabId);
+                        }}
+                        title="Close tab"
+                        className="text-fg-muted hover:text-fg-primary"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <button
+              onClick={() => setTabMenuOpen((v) => !v)}
+              title="Open or reopen tab (Ctrl+Shift+T)"
+              className="h-full px-2 flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-hover border-l border-border shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+            {tabMenuOpen && (
+              <div
+                onMouseLeave={() => setTabMenuOpen(false)}
+                className="fixed right-3 top-16 z-50 w-56 max-h-80 overflow-y-auto bg-elevated border border-border-strong shadow-2xl rounded-sm py-1 text-xs"
+              >
+                {closedTabs.length > 0 && (
+                  <>
+                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                      Recently Closed
+                    </div>
+                    {closedTabs.map((id) => {
+                      const meta = NAV_ITEMS.find((i) => i.id === id);
+                      if (!meta) return null;
+                      return (
+                        <button
+                          key={`closed-${id}`}
+                          onClick={() => {
+                            setClosedTabs((prev) => prev.filter((x) => x !== id));
+                            navigate(id);
+                            setTabMenuOpen(false);
+                          }}
+                          className="w-full px-2.5 py-1.5 flex items-center gap-2 text-left text-accent-bright hover:bg-selected"
+                        >
+                          <meta.icon className="w-3.5 h-3.5" />
+                          <span className="truncate">{meta.label}</span>
+                        </button>
+                      );
+                    })}
+                    <div className="my-1 border-t border-border" />
+                  </>
+                )}
+                <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                  Open View
                 </div>
-              );
-            })}
+                {NAV_ITEMS.filter((i) => !openTabs.includes(i.id)).map((meta) => (
+                  <button
+                    key={`open-${meta.id}`}
+                    onClick={() => {
+                      navigate(meta.id);
+                      setTabMenuOpen(false);
+                    }}
+                    className="w-full px-2.5 py-1.5 flex items-center gap-2 text-left text-fg-primary hover:bg-selected"
+                  >
+                    <meta.icon className="w-3.5 h-3.5 text-fg-secondary" />
+                    <span className="truncate">{meta.label}</span>
+                  </button>
+                ))}
+                {NAV_ITEMS.every((i) => openTabs.includes(i.id)) && (
+                  <div className="px-2.5 py-1.5 text-fg-muted">All views are open.</div>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="flex-1 min-h-0 overflow-hidden">{renderPage()}</div>
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <Suspense
+              fallback={
+                <div className="h-full flex items-center justify-center text-xs text-fg-muted bg-app">
+                  Loading view...
+                </div>
+              }
+            >
+              {renderPage()}
+            </Suspense>
+          </div>
 
           {prefs.bottomPanelVisible && (
             <>

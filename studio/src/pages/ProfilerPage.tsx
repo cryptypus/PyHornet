@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Play, GitCompare } from "lucide-react";
+import { Play, GitCompare, FolderOpen } from "lucide-react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { backend, formatBytes } from "../lib/tauri";
 import { DEFAULT_PREFERENCES, useWorkspace } from "../lib/workspace";
@@ -12,6 +12,7 @@ export const ProfilerPage: React.FC = () => {
   const [sessions, setSessions] = useState<ProfileSession[]>([]);
   const [selected, setSelected] = useState<ProfileSession | null>(null);
   const [compareId, setCompareId] = useState("");
+  const [fnFilter, setFnFilter] = useState("");
   const [diff, setDiff] = useState<ProfileDiff | null>(null);
   const [scriptPath, setScriptPath] = useState("");
   const [runtimes, setRuntimes] = useState<PythonRuntimeInfo[]>([]);
@@ -72,6 +73,24 @@ export const ProfilerPage: React.FC = () => {
           placeholder="Python script path to profile..."
           className="w-72 font-mono"
         />
+        <Button
+          size="xs"
+          onClick={async () => {
+            try {
+              const picked = await backend.dialogBrowseFile({
+                title: "Select Python Script to Profile",
+                filterLabel: "Python Scripts",
+                extensions: ["py", "pyw"],
+              });
+              if (picked) setScriptPath(picked);
+            } catch (e) {
+              setError(e instanceof Error ? e.message : String(e));
+            }
+          }}
+          title="Select script in File Explorer"
+        >
+          <FolderOpen className="w-3 h-3" /> Select
+        </Button>
         <Select value={interpreter} onChange={(e) => setInterpreter(e.target.value)} className="w-44 font-mono">
           {runtimes.map((r) => (
             <option key={r.id} value={r.executable_path}>
@@ -244,6 +263,14 @@ export const ProfilerPage: React.FC = () => {
                       ? `Session Diff (${diff.duration_delta_ms >= 0 ? "+" : ""}${diff.duration_delta_ms.toFixed(2)} ms)`
                       : `Function Timings (${selected.functions.length})`
                   }
+                  right={
+                    <Input
+                      value={fnFilter}
+                      onChange={(e) => setFnFilter(e.target.value)}
+                      placeholder="Filter function or module..."
+                      className="w-44 h-5 text-2xs"
+                    />
+                  }
                 />
                 <div className="flex-1 overflow-auto font-mono text-xs tabular-nums">
                   {diff ? (
@@ -257,7 +284,17 @@ export const ProfilerPage: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border-subtle">
-                        {diff.function_diffs.slice(0, 40).map((fd, i) => (
+                        {diff.function_diffs
+                          .filter((fd) => {
+                            const q = fnFilter.trim().toLowerCase();
+                            return (
+                              !q ||
+                              fd.function_name.toLowerCase().includes(q) ||
+                              fd.module.toLowerCase().includes(q)
+                            );
+                          })
+                          .slice(0, 60)
+                          .map((fd, i) => (
                           <tr key={i} className="hover:bg-hover">
                             <td className="px-3 py-1">
                               {fd.module}.{fd.function_name}
@@ -289,7 +326,16 @@ export const ProfilerPage: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border-subtle">
-                        {selected.functions.map((f, i) => (
+                        {selected.functions
+                          .filter((f) => {
+                            const q = fnFilter.trim().toLowerCase();
+                            return (
+                              !q ||
+                              f.function_name.toLowerCase().includes(q) ||
+                              f.module.toLowerCase().includes(q)
+                            );
+                          })
+                          .map((f, i) => (
                           <tr key={i} className="hover:bg-hover">
                             <td className="px-3 py-1 text-fg-primary">{f.function_name}</td>
                             <td className="px-3 py-1 text-fg-secondary">{f.module}</td>

@@ -20,7 +20,12 @@ import type {
   ProjectRecord,
   PythonRuntimeInfo,
   RuntimeConfig,
+  MemoryPatchResult,
+  MemoryScanKey,
+  MemoryScanResult,
   RuntimeEvent,
+  RuntimeInspectorSnapshot,
+  RuntimeValueUpdate,
   SavedDebugTarget,
   ScriptEntry,
   ScriptExecutionResult,
@@ -46,8 +51,11 @@ async function callBackend<T>(cmd: string, args?: Record<string, unknown>): Prom
 
 export const backend = {
   // Processes
-  scanProcesses: () => callBackend<ProcessInfo[]>("scan_processes"),
+  scanProcesses: (fresh = false) => callBackend<ProcessInfo[]>("scan_processes", { fresh }),
   getProcessDetail: (pid: number) => callBackend<ProcessDetail>("get_process_detail", { pid }),
+  invalidateCaches: () => callBackend<void>("invalidate_caches"),
+  pruneStorageLogs: (keepEvents = 1000, keepHistory = 500) =>
+    callBackend<[number, number]>("prune_storage_logs", { keepEvents, keepHistory }),
 
   // File Analyzer
   analyzeFile: (path: string) => callBackend<FileDetectionReport>("analyze_file", { path }),
@@ -60,7 +68,7 @@ export const backend = {
   analyzeProject: (directory: string) => callBackend<ProjectAnalysis>("analyze_project", { directory }),
 
   // Runtimes
-  discoverRuntimes: () => callBackend<PythonRuntimeInfo[]>("discover_runtimes"),
+  discoverRuntimes: (fresh = false) => callBackend<PythonRuntimeInfo[]>("discover_runtimes", { fresh }),
   listRuntimeConfigs: () => callBackend<RuntimeConfig[]>("list_runtime_configs"),
   saveRuntimeConfig: (config: RuntimeConfig) => callBackend<void>("save_runtime_config", { config }),
   deleteRuntimeConfig: (id: string) => callBackend<boolean>("delete_runtime_config", { id }),
@@ -105,7 +113,18 @@ export const backend = {
   debugDeleteSavedTarget: (id: string) =>
     callBackend<boolean>("debug_delete_saved_target", { id }),
   dialogBrowseDebugFile: () => callBackend<string | null>("dialog_browse_debug_file"),
-  dialogBrowseDirectory: () => callBackend<string | null>("dialog_browse_directory"),
+  dialogBrowseFile: (options?: {
+    title?: string;
+    filterLabel?: string;
+    extensions?: string[];
+  }) =>
+    callBackend<string | null>("dialog_browse_file", {
+      title: options?.title ?? null,
+      filterLabel: options?.filterLabel ?? null,
+      extensions: options?.extensions ?? null,
+    }),
+  dialogBrowseDirectory: (title?: string) =>
+    callBackend<string | null>("dialog_browse_directory", { title: title ?? null }),
 
   debugStart: (
     scriptPath: string,
@@ -198,6 +217,8 @@ export const backend = {
     callBackend<void>("save_ui_preferences", { prefs }),
   clipboardWriteText: (text: string) => callBackend<void>("clipboard_write_text", { text }),
   clipboardReadText: () => callBackend<string>("clipboard_read_text"),
+  isElevated: () => callBackend<boolean>("is_elevated"),
+  relaunchElevated: () => callBackend<void>("relaunch_elevated"),
 
   // Runtime Injection & Payloads
   injectListProcesses: () => callBackend<AttachableProcess[]>("inject_list_processes"),
@@ -215,6 +236,49 @@ export const backend = {
     }),
   injectHistory: (limit = 50) => callBackend<InjectionExecutionResult[]>("inject_history", { limit }),
   injectClearHistory: () => callBackend<void>("inject_clear_history"),
+  runtimeInspectorSnapshot: (pid: number) =>
+    callBackend<RuntimeInspectorSnapshot>("runtime_inspector_snapshot", { pid }),
+  runtimeInspectorSetValue: (pid: number, source: string, name: string, valueLiteral: string) =>
+    callBackend<RuntimeValueUpdate>("runtime_inspector_set_value", {
+      pid,
+      source,
+      name,
+      valueLiteral,
+    }),
+  runtimeMemoryScan: (
+    pid: number,
+    query: string,
+    options?: {
+      exact?: boolean;
+      caseSensitive?: boolean;
+      valueType?: "str" | "int" | "float" | "bool" | "any";
+      narrowTo?: MemoryScanKey[] | null;
+    }
+  ) =>
+    callBackend<MemoryScanResult>("runtime_memory_scan", {
+      pid,
+      query,
+      exact: options?.exact ?? false,
+      caseSensitive: options?.caseSensitive ?? false,
+      valueType: options?.valueType ?? "str",
+      narrowTo: options?.narrowTo ?? null,
+    }),
+  runtimeMemoryPatch: (
+    pid: number,
+    ownerId: string,
+    location: string,
+    key: string,
+    valueType: string,
+    newValue: string
+  ) =>
+    callBackend<MemoryPatchResult>("runtime_memory_patch", {
+      pid,
+      ownerId,
+      location,
+      key,
+      valueType,
+      newValue,
+    }),
   payloadsList: () => callBackend<PayloadDefinition[]>("payloads_list"),
   payloadsSaveCustom: (payload: PayloadDefinition) =>
     callBackend<PayloadDefinition>("payloads_save_custom", { payload }),

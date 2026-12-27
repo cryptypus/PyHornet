@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { FolderPlus, Trash2, RefreshCw } from "lucide-react";
+import { FolderPlus, FolderOpen, Trash2, RefreshCw } from "lucide-react";
 import { backend } from "../lib/tauri";
 import { DEFAULT_PREFERENCES, useWorkspace } from "../lib/workspace";
 import type { ProjectAnalysis, ProjectRecord } from "../types";
@@ -12,6 +12,7 @@ export const ProjectsPage: React.FC = () => {
   const [selected, setSelected] = useState<ProjectRecord | null>(null);
   const [analysis, setAnalysis] = useState<ProjectAnalysis | null>(null);
   const [dirInput, setDirInput] = useState("");
+  const [depFilter, setDepFilter] = useState("");
   const [nameInput, setNameInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +87,20 @@ export const ProjectsPage: React.FC = () => {
           placeholder="Project directory path (e.g. C:\path\to\my-project)"
           className="flex-1 max-w-lg font-mono"
         />
+        <Button
+          size="xs"
+          onClick={async () => {
+            try {
+              const picked = await backend.dialogBrowseDirectory("Select Python Project Directory");
+              if (picked) setDirInput(picked);
+            } catch (e) {
+              setError(e instanceof Error ? e.message : String(e));
+            }
+          }}
+          title="Select project directory in File Explorer"
+        >
+          <FolderOpen className="w-3 h-3" /> Select
+        </Button>
         <Input
           value={nameInput}
           onChange={(e) => setNameInput(e.target.value)}
@@ -184,7 +199,17 @@ export const ProjectsPage: React.FC = () => {
 
               <div className="flex-1 grid grid-cols-12 divide-x divide-border min-h-0 overflow-hidden">
                 <div className="col-span-5 flex flex-col min-h-0">
-                  <PanelHeader title={`Dependencies (${analysis.dependencies.length})`} />
+                  <PanelHeader
+                    title={`Dependencies (${analysis.dependencies.length})`}
+                    right={
+                      <Input
+                        value={depFilter}
+                        onChange={(e) => setDepFilter(e.target.value)}
+                        placeholder="Filter..."
+                        className="w-28 h-5 text-2xs"
+                      />
+                    }
+                  />
                   <div className="flex-1 overflow-auto">
                     <table className="w-full text-xs font-mono border-collapse">
                       <thead className="bg-panel sticky top-0 text-2xs text-fg-secondary font-sans border-b border-border">
@@ -195,7 +220,17 @@ export const ProjectsPage: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border-subtle">
-                        {analysis.dependencies.map((d, i) => (
+                        {analysis.dependencies
+                          .filter((d) => {
+                            const q = depFilter.trim().toLowerCase();
+                            return (
+                              !q ||
+                              d.name.toLowerCase().includes(q) ||
+                              d.source_file.toLowerCase().includes(q) ||
+                              (d.version_constraint?.toLowerCase().includes(q) ?? false)
+                            );
+                          })
+                          .map((d, i) => (
                           <tr key={`${d.name}-${i}`} className="hover:bg-hover">
                             <td className="px-3 py-1 text-fg-primary">{d.name}</td>
                             <td className="px-3 py-1 text-accent-bright">{d.version_constraint ?? "*"}</td>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { RotateCcw, Save, Eye, Check, Download } from "lucide-react";
+import { RotateCcw, Save, Eye, Check, Download, FolderOpen } from "lucide-react";
 import { backend } from "../lib/tauri";
 import { THEME_LIST, type ThemeId } from "../lib/themes";
 import { useWorkspace, type LayoutPreset } from "../lib/workspace";
@@ -487,11 +487,27 @@ export const SettingsPage: React.FC = () => {
               <section className="border border-border bg-surface divide-y divide-border-subtle">
                 <div className="p-3 flex items-center justify-between gap-4">
                   <span className="font-medium text-fg-primary">Default Workspace Directory</span>
-                  <Input
-                    value={appSettings.workspace_dir}
-                    onChange={(e) => setAppSettings({ ...appSettings, workspace_dir: e.target.value })}
-                    className="w-80 font-mono"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      value={appSettings.workspace_dir}
+                      onChange={(e) => setAppSettings({ ...appSettings, workspace_dir: e.target.value })}
+                      className="w-72 font-mono"
+                    />
+                    <Button
+                      size="xs"
+                      onClick={async () => {
+                        try {
+                          const picked = await backend.dialogBrowseDirectory("Select Default Workspace Directory");
+                          if (picked) setAppSettings({ ...appSettings, workspace_dir: picked });
+                        } catch (e) {
+                          setError(e instanceof Error ? e.message : String(e));
+                        }
+                      }}
+                      title="Select workspace directory in File Explorer"
+                    >
+                      <FolderOpen className="w-3 h-3" /> Select
+                    </Button>
+                  </div>
                 </div>
                 <div className="p-3 flex items-center justify-between gap-4">
                   <span className="font-medium text-fg-primary">Default Instrumentation Level</span>

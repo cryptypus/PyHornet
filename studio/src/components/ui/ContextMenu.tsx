@@ -15,16 +15,17 @@ import {
 import { useWorkspace } from "../../lib/workspace";
 import { backend, isTauriRuntime } from "../../lib/tauri";
 
-interface MenuItem {
+export interface MenuItem {
   id: string;
   label: string;
   shortcut?: string;
   icon?: React.ComponentType<{ className?: string }>;
   disabled?: boolean;
+  danger?: boolean;
   onSelect: () => void;
 }
 
-interface MenuGroup {
+export interface MenuGroup {
   items: MenuItem[];
 }
 
@@ -32,6 +33,28 @@ interface MenuState {
   x: number;
   y: number;
   groups: MenuGroup[];
+}
+
+type CustomMenuHandler = (x: number, y: number, extraGroups: MenuGroup[]) => void;
+let customMenuHandler: CustomMenuHandler | null = null;
+
+/**
+ * Open the global PyHornet context menu at a React/DOM MouseEvent position with
+ * element-specific action groups prepended above standard workspace actions.
+ */
+export function showElementContextMenu(
+  e: React.MouseEvent | MouseEvent,
+  extraGroups: MenuGroup[]
+): void {
+  e.preventDefault();
+  e.stopPropagation();
+  if (customMenuHandler) {
+    customMenuHandler(e.clientX, e.clientY, extraGroups);
+  }
+}
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  return writeClipboard(text);
 }
 
 interface Props {
@@ -101,9 +124,90 @@ export const GlobalContextMenu: React.FC<Props> = ({ onOpenPalette, onToast }) =
     useWorkspace();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
+  const [activeIndex, setActiveIndex] = useState<number>(-1);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    const buildWorkspaceGroups = (): MenuGroup[] => [
+      {
+        items: [
+          {
+            id: "toggle-sidebar",
+            label: prefs.sidebarVisible ? "Hide Primary Sidebar" : "Show Primary Sidebar",
+            shortcut: "Ctrl+B",
+            icon: prefs.sidebarPosition === "left" ? PanelLeft : PanelRight,
+            onSelect: toggleSidebar,
+          },
+          {
+            id: "move-sidebar",
+            label:
+              prefs.sidebarPosition === "left" ? "Move Sidebar to Right" : "Move Sidebar to Left",
+            icon: prefs.sidebarPosition === "left" ? PanelRight : PanelLeft,
+            onSelect: () =>
+              updatePrefs((p) => ({
+                ...p,
+                sidebarVisible: true,
+                sidebarPosition: p.sidebarPosition === "left" ? "right" : "left",
+                layoutPreset: p.sidebarPosition === "left" ? "sidebar-right" : "default",
+              })),
+          },
+          {
+            id: "toggle-bottom",
+            label: prefs.bottomPanelVisible ? "Hide Bottom Panel" : "Show Bottom Panel",
+            shortcut: "Ctrl+J",
+            icon: PanelBottom,
+            onSelect: toggleBottomPanel,
+          },
+        ],
+      },
+      {
+        items: [
+          {
+            id: "palette",
+            label: "Command Palette...",
+            shortcut: "Ctrl+K",
+            icon: Command,
+            onSelect: onOpenPalette,
+          },
+          {
+            id: "zoom-in",
+            label: "Zoom In",
+            shortcut: "Ctrl++",
+            icon: ZoomIn,
+            onSelect: zoomIn,
+          },
+          {
+            id: "zoom-out",
+            label: "Zoom Out",
+            shortcut: "Ctrl+-",
+            icon: ZoomOut,
+            onSelect: zoomOut,
+          },
+          {
+            id: "zoom-reset",
+            label: `Reset Zoom (${Math.round(prefs.uiScale * 100)}%)`,
+            shortcut: "Ctrl+0",
+            icon: RotateCcw,
+            disabled: Math.round(prefs.uiScale * 100) === 100,
+            onSelect: resetZoom,
+          },
+        ],
+      },
+    ];
+
+    customMenuHandler = (clientX: number, clientY: number, extraGroups: MenuGroup[]) => {
+      const scale = prefs.uiScale || 1;
+      const x = clientX / scale;
+      const y = clientY / scale;
+      setPos({ left: x, top: y });
+      setActiveIndex(-1);
+      setMenu({
+        x,
+        y,
+        groups: [...extraGroups.filter((g) => g.items.length > 0), ...buildWorkspaceGroups()],
+      });
+    };
+
     const onContextMenu = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
@@ -346,9 +450,36 @@ export const GlobalContextMenu: React.FC<Props> = ({ onOpenPalette, onToast }) =
       setMenu({ x: clickX, y: clickY, groups });
     };
 
-    const closeMenu = () => setMenu(null);
+    const closeMenu = () => {
+      setMenu(null);
+      setActiveIndex(-1);
+    };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenu(null);
+      if (!menu) return;
+      const flat = menu.groups.flatMap((g) => g.items);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeMenu();
+      } else if (e.key === "ArrowDown" && flat.length > 0) {
+        e.preventDefault();
+        let next = (activeIndex + 1) % flat.length;
+        for (let i = 0; i < flat.length && flat[next].disabled; i++) {
+          next = (next + 1) % flat.length;
+        }
+        setActiveIndex(next);
+      } else if (e.key === "ArrowUp" && flat.length > 0) {
+        e.preventDefault();
+        let next = (activeIndex - 1 + flat.length) % flat.length;
+        for (let i = 0; i < flat.length && flat[next].disabled; i++) {
+          next = (next - 1 + flat.length) % flat.length;
+        }
+        setActiveIndex(next);
+      } else if (e.key === "Enter" && activeIndex >= 0 && flat[activeIndex] && !flat[activeIndex].disabled) {
+        e.preventDefault();
+        const chosen = flat[activeIndex];
+        closeMenu();
+        chosen.onSelect();
+      }
     };
 
     window.addEventListener("contextmenu", onContextMenu, true);
@@ -356,12 +487,15 @@ export const GlobalContextMenu: React.FC<Props> = ({ onOpenPalette, onToast }) =
     window.addEventListener("blur", closeMenu);
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      customMenuHandler = null;
       window.removeEventListener("contextmenu", onContextMenu, true);
       window.removeEventListener("mousedown", closeMenu);
       window.removeEventListener("blur", closeMenu);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [
+    menu,
+    activeIndex,
     prefs.uiScale,
     prefs.sidebarVisible,
     prefs.sidebarPosition,
@@ -393,6 +527,8 @@ export const GlobalContextMenu: React.FC<Props> = ({ onOpenPalette, onToast }) =
 
   if (!menu) return null;
 
+  let runningIndex = -1;
+
   return (
     <div
       ref={menuRef}
@@ -403,23 +539,30 @@ export const GlobalContextMenu: React.FC<Props> = ({ onOpenPalette, onToast }) =
       }}
       onContextMenu={(e) => e.preventDefault()}
       style={{ left: pos.left, top: pos.top }}
-      className="fixed z-[100] min-w-[224px] py-1 bg-elevated border border-border-strong shadow-2xl rounded-sm select-none text-xs"
+      className="fixed z-[100] min-w-[232px] py-1 bg-elevated border border-border-strong shadow-2xl rounded-sm select-none text-xs"
     >
       {menu.groups.map((group, gi) => (
         <React.Fragment key={gi}>
           {gi > 0 && <div className="my-1 border-t border-border" />}
           {group.items.map((item) => {
+            runningIndex += 1;
+            const myIndex = runningIndex;
+            const isActive = myIndex === activeIndex;
             const Icon = item.icon;
             return (
               <button
                 key={item.id}
                 role="menuitem"
                 disabled={item.disabled}
+                onMouseEnter={() => setActiveIndex(myIndex)}
                 onClick={() => {
                   setMenu(null);
+                  setActiveIndex(-1);
                   item.onSelect();
                 }}
-                className="w-full px-2.5 py-1.5 flex items-center justify-between gap-4 text-left text-fg-primary hover:bg-selected hover:text-fg-primary disabled:opacity-40 disabled:pointer-events-none"
+                className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-4 text-left disabled:opacity-40 disabled:pointer-events-none ${
+                  isActive ? "bg-selected" : "hover:bg-selected"
+                } ${item.danger ? "text-semantic-danger" : "text-fg-primary"}`}
               >
                 <span className="inline-flex items-center gap-2 min-w-0">
                   {Icon ? (

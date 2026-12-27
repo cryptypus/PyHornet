@@ -1,6 +1,7 @@
 export type NavPageId =
   | "overview"
   | "processes"
+  | "inspector"
   | "projects"
   | "analyzer"
   | "debugger"
@@ -520,4 +521,110 @@ export interface PayloadDefinition {
   builtin: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface RuntimeModuleInfo {
+  name: string;
+  file: string | null;
+  is_builtin: boolean;
+  is_package: boolean;
+  attr_count: number;
+  is_user: boolean;
+}
+
+export interface RuntimeClassInfo {
+  name: string;
+  module: string;
+  bases: string[];
+  file: string | null;
+  line: number | null;
+  methods: string[];
+  class_methods: string[];
+  static_methods: string[];
+  attributes: string[];
+}
+
+export interface RuntimeFunctionInfo {
+  name: string;
+  module: string;
+  file: string | null;
+  line: number | null;
+  signature: string;
+  annotations: string[];
+}
+
+export interface RuntimeVarInfo {
+  name: string;
+  type_name: string;
+  value_preview: string;
+  is_expandable: boolean;
+  is_redacted: boolean;
+  source: string;
+}
+
+export interface RuntimeStringEntry {
+  owner_id?: string;
+  location?: string;
+  source: string;
+  name: string;
+  value: string;
+  length: number;
+  is_redacted: boolean;
+  editable?: boolean;
+}
+
+export interface MemoryScanMatch {
+  owner_id: string;
+  owner_type: string;
+  owner_name: string;
+  location: string;
+  key: string;
+  value_type: string;
+  value: string;
+  is_redacted: boolean;
+  editable: boolean;
+}
+
+export interface MemoryScanKey {
+  owner_id: string;
+  key: string;
+}
+
+export interface MemoryScanResult {
+  matches: MemoryScanMatch[];
+  scanned_objects: number;
+  truncated: boolean;
+  duration_ms: number;
+}
+
+export interface MemoryPatchResult {
+  owner_id: string;
+  location: string;
+  key: string;
+  value_type: string;
+  new_value: string;
+}
+
+export interface RuntimeInspectorSnapshot {
+  pid: number;
+  python_version: string;
+  executable: string;
+  cwd: string;
+  active_threads: number;
+  modules_total: number;
+  duration_ms: number;
+  captured_at: string;
+  modules: RuntimeModuleInfo[];
+  classes: RuntimeClassInfo[];
+  functions: RuntimeFunctionInfo[];
+  globals: RuntimeVarInfo[];
+  strings: RuntimeStringEntry[];
+}
+
+export interface RuntimeValueUpdate {
+  name: string;
+  source: string;
+  type_name: string;
+  value_preview: string;
+  string_value: string | null;
 }

@@ -44,6 +44,9 @@ export interface PanelSizes {
   injectionLeftWidth: number;
   injectionProcessHeight: number;
   injectionOutputHeight: number;
+  inspectorLeftWidth: number;
+  inspectorRightWidth: number;
+  inspectorBottomHeight: number;
 }
 
 export interface DefaultVisiblePanels {
@@ -98,6 +101,9 @@ export const DEFAULT_PREFERENCES: WorkspacePreferences = {
     injectionLeftWidth: 340,
     injectionProcessHeight: 260,
     injectionOutputHeight: 230,
+    inspectorLeftWidth: 270,
+    inspectorRightWidth: 330,
+    inspectorBottomHeight: 190,
   },
   defaultVisiblePanels: {
     processesInspector: true,
@@ -180,6 +186,9 @@ export function validatePreferences(raw: unknown): WorkspacePreferences {
       injectionLeftWidth: clamp(ps.injectionLeftWidth, 240, 560, d.panelSizes.injectionLeftWidth),
       injectionProcessHeight: clamp(ps.injectionProcessHeight, 140, 480, d.panelSizes.injectionProcessHeight),
       injectionOutputHeight: clamp(ps.injectionOutputHeight, 130, 480, d.panelSizes.injectionOutputHeight),
+      inspectorLeftWidth: clamp(ps.inspectorLeftWidth, 190, 480, d.panelSizes.inspectorLeftWidth),
+      inspectorRightWidth: clamp(ps.inspectorRightWidth, 220, 560, d.panelSizes.inspectorRightWidth),
+      inspectorBottomHeight: clamp(ps.inspectorBottomHeight, 110, 420, d.panelSizes.inspectorBottomHeight),
     },
     defaultVisiblePanels: {
       processesInspector: boolOr(dp.processesInspector, d.defaultVisiblePanels.processesInspector),

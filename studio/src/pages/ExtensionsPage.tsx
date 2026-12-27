@@ -2,10 +2,11 @@ import React, { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { backend } from "../lib/tauri";
 import type { PluginManifest } from "../types";
-import { Badge, Button, EmptyState, ErrorBanner, PanelHeader } from "../components/ui/Primitives";
+import { Badge, Button, EmptyState, ErrorBanner, Input, PanelHeader } from "../components/ui/Primitives";
 
 export const ExtensionsPage: React.FC = () => {
   const [plugins, setPlugins] = useState<PluginManifest[]>([]);
+  const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
@@ -36,7 +37,17 @@ export const ExtensionsPage: React.FC = () => {
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-app">
-      <PanelHeader title="Extensions & Plugin API (v1)" />
+      <PanelHeader
+        title="Extensions & Plugin API (v1)"
+        right={
+          <Input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter plugins..."
+            className="w-40 h-5 text-2xs"
+          />
+        }
+      />
       <ErrorBanner message={error} onDismiss={() => setError(null)} />
       <div className="flex-1 overflow-auto">
         {plugins.length === 0 ? (
@@ -53,7 +64,16 @@ export const ExtensionsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle">
-              {plugins.map((p) => (
+              {plugins
+                .filter((p) => {
+                  const q = filter.trim().toLowerCase();
+                  return (
+                    !q ||
+                    p.name.toLowerCase().includes(q) ||
+                    p.capabilities.some((c) => c.toLowerCase().includes(q))
+                  );
+                })
+                .map((p) => (
                 <tr key={p.id} className="hover:bg-hover">
                   <td className="px-3 py-2 font-medium text-fg-primary">{p.name}</td>
                   <td className="px-3 py-2 font-mono">{p.version}</td>

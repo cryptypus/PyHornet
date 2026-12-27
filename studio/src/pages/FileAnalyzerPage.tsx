@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { FileSearch } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
+import { FileSearch, FolderOpen } from "lucide-react";
 import { backend, formatBytes, isTauriRuntime } from "../lib/tauri";
 import type { FileDetectionReport } from "../types";
 import { Badge, Button, EmptyState, ErrorBanner, Input, PanelHeader } from "../components/ui/Primitives";
@@ -66,6 +67,32 @@ export const FileAnalyzerPage: React.FC = () => {
     };
   }, [analyze]);
 
+  // Elevated (Admin) drag-and-drop fallback routed through WM_DROPFILES -> Tauri event.
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+
+    listen<string[]>("pyhornet://file-drop", (event) => {
+      if (!active) return;
+      const dropped = event.payload?.[0];
+      if (dropped) {
+        setFilePath(dropped);
+        void analyze(dropped);
+      }
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, [analyze]);
+
   const confidenceTone = (c: FileDetectionReport["confidence"]) => {
     if (c === "confirmed") return "accent";
     if (c === "highly_likely") return "info";
@@ -101,6 +128,27 @@ export const FileAnalyzerPage: React.FC = () => {
           placeholder="Path to .py, .pyc, .pyd, .dll, .exe, .whl, .zip, .pyz, .spec..."
           className="flex-1 font-mono"
         />
+        <Button
+          size="xs"
+          onClick={async () => {
+            try {
+              const picked = await backend.dialogBrowseFile({
+                title: "Select File to Analyze",
+                filterLabel: "Python & Binaries",
+                extensions: ["py", "pyw", "pyc", "pyd", "dll", "exe", "whl", "zip", "pyz", "spec"],
+              });
+              if (picked) {
+                setFilePath(picked);
+                void analyze(picked);
+              }
+            } catch (e) {
+              setError(e instanceof Error ? e.message : String(e));
+            }
+          }}
+          title="Select file in File Explorer"
+        >
+          <FolderOpen className="w-3 h-3" /> Select
+        </Button>
         <Button size="xs" variant="primary" onClick={() => void analyze()} disabled={loading}>
           <FileSearch className="w-3 h-3" /> Analyze
         </Button>
