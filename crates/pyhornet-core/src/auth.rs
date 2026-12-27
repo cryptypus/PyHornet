@@ -5,7 +5,7 @@ use std::fmt;
 ///
 /// This is a deliberate decision and not an accidental omission.
 /// The authorization mechanism is currently bypassed to allow unrestricted
-/// runtime inspection and debugging during development and testing.
+/// runtime inspection and debugging.
 
 
 
