@@ -1,147 +1,95 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/logo-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/logo-light.svg" />
-    <img alt="PyHornet" src="assets/branding/logo-dark.svg" width="320" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/banner-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/banner-light.svg" />
+    <img alt="PyHornet" src="assets/branding/banner-dark.svg" width="100%" />
   </picture>
 
-  <p><strong>Get inside your Python runtime.</strong></p>
-  <p>Windows-native tool for discovering, inspecting, debugging, profiling, and executing code inside live Python processes — built on one shared Rust core with both a CLI (<code>pyhornet.exe</code>) and desktop app (<code>pyhornet-studio.exe</code>).</p>
+  <br />
+
+  <img alt="PyHornet Icon" src="assets/icons/pyhornet.svg" width="84" />
+
+  <h1>PyHornet</h1>
+
+  <p><strong>Windows-native Python runtime inspection, injection, and debugging.</strong></p>
+
+  <p>
+    <a href="https://github.com/cryptypus/PyHornet/releases"><img alt="Release" src="https://img.shields.io/badge/RELEASE-V0.1.0-10b981?style=for-the-badge&labelColor=2b313a" /></a>
+    <img alt="Platform" src="https://img.shields.io/badge/PLATFORM-WINDOWS%20X64-2563eb?style=for-the-badge&labelColor=2b313a" />
+    <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/LICENSE-MIT-64748b?style=for-the-badge&labelColor=2b313a" /></a>
+  </p>
+
+  <p>
+    <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e?style=flat-square&logo=rust&logoColor=white&labelColor=1c2026" />
+    <img alt="Python" src="https://img.shields.io/badge/Python-3.9+-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=1c2026" />
+    <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8D8?style=flat-square&logo=tauri&logoColor=24C8D8&labelColor=1c2026" />
+    <img alt="React" src="https://img.shields.io/badge/React-19-087ea4?style=flat-square&logo=react&logoColor=61DAFB&labelColor=1c2026" />
+    <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white&labelColor=1c2026" />
+    <img alt="SQLite" src="https://img.shields.io/badge/SQLite-bundled-003B57?style=flat-square&logo=sqlite&logoColor=white&labelColor=1c2026" />
+  </p>
+
+  <p>
+    <a href="#install">Install</a> ·
+    <a href="#screenshots">Screenshots</a> ·
+    <a href="#quick-start">Quick Start</a> ·
+    <a href="#docs">Docs</a> ·
+    <a href="#build">Build</a>
+  </p>
 </div>
 
 ---
 
+## Install
+
+1. Download `PyHornet-Setup.exe` from [Releases](https://github.com/cryptypus/PyHornet/releases).
+2. Run the installer.
+
+```powershell
+# Silent per-user install
+.\PyHornet-Setup.exe --install-dir "C:\Tools\PyHornet" --silent --scope user
+```
+
 ## Screenshots
 
 ### Runtime Injection
-Attach to a running Python process, execute Python snippets or payloads from the built-in library, and inspect captured `stdout`, `stderr`, return values, and tracebacks without stopping the host process.
-
-![PyHornet Runtime Injection](assets/screenshots/studio-injection.png)
+![Runtime Injection](assets/screenshots/studio-injection.png)
 
 ### Debugger
-Launch `.py`/`.pyw` scripts or supported packaged Python `.exe` bundles, inspect call stacks and variables (with live editing), attach to running processes, and stream output in the console.
-
-![PyHornet Debugger](assets/screenshots/studio-debugger.png)
+![Debugger](assets/screenshots/studio-debugger.png)
 
 ### Process Discovery
-Scan accessible Windows processes to identify standalone, PyInstaller, and embedded CPython runtimes along with loaded DLLs, threads, architecture, and command lines.
+![Process Discovery](assets/screenshots/studio-processes.png)
 
-![PyHornet Process Discovery](assets/screenshots/studio-processes.png)
+### File Analyzer
+![File Analyzer](assets/screenshots/studio-analyzer.png)
 
-### Static File & Bundle Analyzer
-Inspect `.py`, `.pyc`, `.pyd`, `.whl`, `.zip`, `.pyz`, and `.exe` files without executing them. Detects PyInstaller, cx_Freeze, Nuitka, and embedded CPython runtimes, and rejects non-Python native executables.
-
-![PyHornet File Analyzer](assets/screenshots/studio-analyzer.png)
-
----
-
-## Documentation & Use Cases
-
-- [Docs Index](docs/README.md)
-- [Runtime Injection](docs/runtime-injection.md)
-- [Debugging](docs/debugging.md)
-- [CLI Reference](docs/cli-reference.md)
-- [Use Cases](docs/use-cases.md)
-- [Architecture](docs/architecture.md)
-
-Quick links to runnable examples:
-- Sample app: [`examples/sample_app/app.py`](examples/sample_app/app.py)
-- Diagnostic scripts: [`examples/scripts/`](examples/scripts/)
-
----
-
-## Capabilities
-
-| Area | Crate(s) | What It Does |
-| --- | --- | --- |
-| Process Discovery | [`pyhornet-process`](crates/pyhornet-process/src/lib.rs) | Discovers accessible Python processes, runtime DLLs, threads, memory, architecture, and command lines. |
-| Static Detection | [`pyhornet-scanner`](crates/pyhornet-scanner/src/lib.rs) | Classifies Python sources, bytecode, wheels, ZipApps, PyInstaller, cx_Freeze, Nuitka, and embedded runtimes without execution. |
-| Runtime Injection | [`pyhornet-injector`](crates/pyhornet-injector/src/lib.rs), [`pyhornet-payloads`](crates/pyhornet-payloads/src/lib.rs) | Executes Python code and 18 built-in payloads inside running Python processes via `executor.dll` (`\\.\pipe\executor_<PID>`) or `pyhornet_agent`'s local TCP bridge. Zero-dependency stdlib fallback handles stripped/frozen runtimes missing modules like `json`. |
-| Debugging | [`pyhornet-debugger`](crates/pyhornet-debugger/src/lib.rs), [`python-agent`](python-agent/pyhornet_agent/) | Non-blocking DAP debugging for `.py`/`.pyw` scripts (breakpoints, pause/continue, stepping, stack frames, variable editing, REPL, exception reporting) and Launch & Monitor for packaged Python `.exe` bundles. |
-| Project Analysis | [`pyhornet-projects`](crates/pyhornet-projects/src/lib.rs) | Parses manifests (`pyproject.toml`, `requirements.txt`, `setup.cfg`, `Pipfile`, `environment.yml`), detects venvs/frameworks, and builds import graphs. |
-| Profiling | [`pyhornet-profiler`](crates/pyhornet-profiler/src/lib.rs) | Captures function/module/thread timings and `tracemalloc` memory timelines with A/B session diffing. |
-| Workflows | [`pyhornet-workflows`](crates/pyhornet-workflows/src/lib.rs) | Runs on-demand DAG workflows (`Check Python Runtime`, `Execute Python Script`, conditions, variables, delays, JSON export). |
-| Storage | [`pyhornet-storage`](crates/pyhornet-storage/src/lib.rs) | Bundled WAL-mode SQLite database shared by CLI and Studio. |
-
----
-
-## Installation
-
-Run `dist\PyHornet-Setup.exe`:
-
-- Default install directory: `C:\Program Files\PyHornet` (or any writable per-user directory without elevation).
-- Adds `<InstallDir>\cli` to Windows `PATH` (reverted cleanly on uninstall).
-- Packages `cli\pyhornet.exe`, `studio\pyhornet-studio.exe`, `executor.dll`, `python-agent\`, `docs\`, and `examples\`.
-
-Silent install / uninstall:
+## Quick Start
 
 ```powershell
-.\PyHornet-Setup.exe --install-dir "C:\Tools\PyHornet" --silent --scope user
-"C:\Tools\PyHornet\PyHornet-Uninstall.exe" --uninstall --silent
-```
-
----
-
-## Quick Start (CLI)
-
-```powershell
-# Scan running Python processes
 pyhornet scan
-
-# Run code or a diagnostic script inside a live Python process
-pyhornet inject list
-pyhornet inject run --pid 4820 --code "import sys; print(sys.version)"
-pyhornet inject payloads run runtime-info --pid 4820
-
-# Inspect a binary without running it
 pyhornet detect .\dist\MyApp.exe
-
-# Launch and debug a Python script
+pyhornet inject run --pid 4820 --code "import sys; print(sys.version)"
 pyhornet debug launch .\examples\sample_app\app.py --stop-on-entry --bp 18
-
-# Profile a script
-pyhornet launch .\examples\sample_app\app.py --profile
 ```
 
-See [CLI Reference](docs/cli-reference.md) and [Use Cases](docs/use-cases.md) for all commands and examples.
+## Docs
 
----
+[Index](docs/README.md) · [Runtime Injection](docs/runtime-injection.md) · [Debugging](docs/debugging.md) · [CLI Reference](docs/cli-reference.md) · [Use Cases](docs/use-cases.md) · [Architecture](docs/architecture.md) · [Examples](examples/)
 
-## Building from Source
+## Build
 
-Prerequisites: Windows 10/11 (x64), Rust stable with MSVC Build Tools + Windows SDK (`rc.exe`), Node.js 20+, `pnpm`, WebView2 Runtime, Python 3.9+.
+Requires Windows 10/11 (x64), Rust (MSVC + Windows SDK), Node.js 20+, `pnpm`, WebView2, and Python 3.9+.
 
 ```powershell
-# 1. Build frontend
-cd studio && pnpm install && pnpm run build && cd ..
-
-# 2. Build CLI & Studio
+Push-Location studio; pnpm install; pnpm run build; Pop-Location
 cargo build --release -p pyhornet-cli
 cargo build --manifest-path studio\src-tauri\Cargo.toml --release
-
-# 3. Build self-contained installer
 cargo build --release -p pyhornet-setup
-Copy-Item target\release\PyHornet-Setup.exe dist\PyHornet-Setup.exe -Force
 ```
-
-Run tests:
 
 ```powershell
 cargo test --workspace
-$env:PYTHONPATH = "$PWD\python-agent"
-python -m unittest discover -s python-agent\tests -v
 ```
-
----
-
-## Security
-
-- Explicit user action is required for launching, attaching, and executing code.
-- Respects Windows OS access controls (`OpenProcess` permissions, integrity levels, architecture checks).
-- Never silently installs packages into system Python installations.
-- Redacts keys matching `password`, `token`, `secret`, `api_key`, `credential`, `auth`, and `cookie` by default.
-
----
 
 ## License
 
