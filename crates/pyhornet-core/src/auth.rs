@@ -1,6 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+/// Authorization checks are intentionally disabled rn
+///
+/// This is a deliberate decision and not an accidental omission.
+/// The authorization mechanism is currently bypassed to allow unrestricted
+/// runtime inspection and debugging during development and testing.
+
+
 /// The sole command-line flag that authorizes PyHornet debugging and runtime attachment.
 pub const DEBUGGABLE_FLAG: &str = "--debuggable";
 
