@@ -14,7 +14,7 @@
   <p><strong>Windows-native Python runtime inspection, injection, and debugging.</strong></p>
 
   <p>
-    <a href="https://github.com/cryptypus/PyHornet/releases"><img alt="Release" src="https://img.shields.io/badge/RELEASE-V0.1.0-10b981?style=for-the-badge&labelColor=2b313a" /></a>
+    <a href="https://github.com/cryptypus/PyHornet/releases"><img alt="Release" src="https://img.shields.io/badge/RELEASE-V0.2.0-10b981?style=for-the-badge&labelColor=2b313a" /></a>
     <img alt="Platform" src="https://img.shields.io/badge/PLATFORM-WINDOWS%20X64-2563eb?style=for-the-badge&labelColor=2b313a" />
     <a href="https://github.com/cryptypus/PyHornet-SDK"><img alt="Python SDK" src="https://img.shields.io/badge/PYTHON%20SDK-PYHORNET--SDK-3776AB?style=for-the-badge&logo=python&logoColor=white&labelColor=2b313a" /></a>
     <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/LICENSE-MIT-64748b?style=for-the-badge&labelColor=2b313a" /></a>

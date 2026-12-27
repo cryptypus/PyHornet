@@ -646,7 +646,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "serde",
@@ -683,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-debugger"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "pyhornet-core",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-injector"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "pyhornet-core",
@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-installer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "dirs",
@@ -727,7 +727,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-ipc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pyhornet-core",
  "serde",
@@ -737,7 +737,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-payloads"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "pyhornet-core",
@@ -749,9 +749,8 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-process"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "chrono",
  "pyhornet-core",
  "tracing",
  "windows-sys 0.59.0",
@@ -759,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-profiler"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pyhornet-core",
  "serde_json",
@@ -768,7 +767,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-projects"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pyhornet-core",
  "regex",
@@ -778,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pyhornet-core",
  "serde",
@@ -789,7 +788,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-scanner"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pyhornet-core",
  "regex",
@@ -798,7 +797,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-setup"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pyhornet-core",
  "pyhornet-installer",
@@ -809,7 +808,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-storage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "pyhornet-core",
@@ -821,7 +820,7 @@ dependencies = [
 
 [[package]]
 name = "pyhornet-workflows"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "pyhornet-core",

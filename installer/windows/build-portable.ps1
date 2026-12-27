@@ -1,6 +1,6 @@
 param(
     [string]$Arch = "x64",
-    [string]$Version = "0.1.0",
+    [string]$Version = "0.2.0",
     [string]$Profile = "release",
     [string]$OutDir = "dist"
 )

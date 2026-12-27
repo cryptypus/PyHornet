@@ -15,7 +15,7 @@ use crate::path_env::{
 use crate::registry::{register_uninstall_entry, remove_uninstall_entry};
 use crate::shortcuts::{create_shortcut, desktop_dir, start_menu_programs_dir};
 
-pub const APP_VERSION: &str = "0.1.0";
+pub const APP_VERSION: &str = "0.2.0";
 
 #[derive(Debug, Clone)]
 pub struct InstallOptions {
