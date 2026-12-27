@@ -18,7 +18,7 @@ Both `pyhornet.exe` (CLI) and `pyhornet-studio.exe` (desktop app) share the same
 | [`pyhornet-workflows`](../crates/pyhornet-workflows/src/lib.rs) | On-demand DAG workflow validator and executor |
 | [`pyhornet-installer`](../crates/pyhornet-installer/src/lib.rs) | Install/uninstall engine, `PATH`, shortcuts, and Windows registry integration |
 | [`pyhornet-cli`](../crates/pyhornet-cli/src/main.rs) | Standalone `pyhornet.exe` CLI + integration tests |
-| [`pyhornet-setup`](../crates/pyhornet-setup/src/main.rs) | Self-contained `PyHornet-Setup.exe` Windows installer |
+| [`pyhornet-setup`](../crates/pyhornet-setup/src/main.rs) | Self-contained `PyHornet-Setup.exe` Windows installer ([`build.rs`](../crates/pyhornet-setup/build.rs) embeds CLI, Studio, `executor.dll`, `python-agent/`, `docs/`, and `examples/`) |
 
 ## Companion Components
 
