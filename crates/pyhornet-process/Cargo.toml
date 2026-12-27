@@ -6,7 +6,6 @@ license.workspace = true
 description = "Windows Python process discovery and runtime metadata inspection"
 
 [dependencies]
-chrono.workspace = true
 pyhornet-core.workspace = true
 tracing.workspace = true
 windows-sys.workspace = true

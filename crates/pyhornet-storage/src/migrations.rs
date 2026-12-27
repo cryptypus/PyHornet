@@ -156,6 +156,16 @@ CREATE TABLE IF NOT EXISTS injection_history (
 CREATE INDEX IF NOT EXISTS idx_injection_history_ts ON injection_history(timestamp DESC);
 "#,
     },
+    Migration {
+        version: 4,
+        name: "add_query_performance_indexes",
+        sql: r#"
+CREATE INDEX IF NOT EXISTS idx_event_logs_category_ts ON event_logs(category, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_started ON workflow_runs(started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_profiling_sessions_started ON profiling_sessions(started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_injection_history_pid_ts ON injection_history(pid, timestamp DESC);
+"#,
+    },
 ];
 
 /// Apply all pending schema migrations transactionally.

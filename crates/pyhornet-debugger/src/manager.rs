@@ -165,6 +165,15 @@ impl DebugService {
 
     pub fn list_processes(&self) -> Result<Vec<ProcessInfo>> {
         let managed = self.active_managed_pids();
+        pyhornet_process::scan_python_processes_cached(
+            &managed,
+            std::time::Duration::from_millis(1200),
+        )
+    }
+
+    pub fn list_processes_fresh(&self) -> Result<Vec<ProcessInfo>> {
+        pyhornet_process::invalidate_process_cache();
+        let managed = self.active_managed_pids();
         pyhornet_process::scan_python_processes(&managed)
     }
 

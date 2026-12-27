@@ -11,6 +11,8 @@ use pyhornet_core::process::{
     Architecture, DebugAvailability, ModuleInfo, ProcessDetail, ProcessInfo, ThreadInfo,
 };
 use pyhornet_core::{PyHornetError, Result};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tracing::debug;
 use windows_sys::Win32::Foundation::{
     CloseHandle, FILETIME, GetLastError, BOOL, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER,
@@ -206,20 +208,149 @@ pub fn inspect_process_authorization(
     }
 }
 
-/// Discover all accessible running Windows processes hosting a Python runtime DLL.
-pub fn scan_python_processes(managed_pids: &HashSet<u32>) -> Result<Vec<ProcessInfo>> {
-    let pids = enumerate_pids()?;
-    let mut out = Vec::new();
-    for pid in pids {
-        if pid == 0 {
-            continue;
-        }
-        match inspect_process(pid, managed_pids.contains(&pid)) {
-            Ok(Some(info)) => out.push(info),
-            Ok(None) => {}
-            Err(err) => debug!("Skipping PID {pid}: {err}"),
-        }
+type NtQueryInformationProcessFn = unsafe extern "system" fn(
+    HANDLE,
+    u32,
+    *mut c_void,
+    u32,
+    *mut u32,
+) -> i32;
+
+type IsWow64Process2Fn = unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> BOOL;
+
+static NT_QUERY_INFO_PROCESS: OnceLock<Option<NtQueryInformationProcessFn>> = OnceLock::new();
+static IS_WOW64_PROCESS_2: OnceLock<Option<IsWow64Process2Fn>> = OnceLock::new();
+
+#[derive(Clone)]
+struct ProcessScanCache {
+    captured_at: Instant,
+    managed_pids: HashSet<u32>,
+    processes: Vec<ProcessInfo>,
+}
+
+static PROCESS_SCAN_CACHE: OnceLock<Mutex<Option<ProcessScanCache>>> = OnceLock::new();
+
+fn process_scan_cache() -> &'static Mutex<Option<ProcessScanCache>> {
+    PROCESS_SCAN_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+/// Clear the cached process scan results so the next scan queries Windows directly.
+pub fn invalidate_process_cache() {
+    if let Ok(mut guard) = process_scan_cache().lock() {
+        *guard = None;
     }
+}
+
+/// Discover running Python processes, reusing a recent scan if it is within `max_age`
+/// and the managed PID set matches. Never caches authorization changes across different
+/// managed sets.
+pub fn scan_python_processes_cached(
+    managed_pids: &HashSet<u32>,
+    max_age: Duration,
+) -> Result<Vec<ProcessInfo>> {
+    if let Ok(guard) = process_scan_cache().lock()
+        && let Some(entry) = guard.as_ref()
+        && entry.captured_at.elapsed() <= max_age
+        && entry.managed_pids == *managed_pids
+    {
+        return Ok(entry.processes.clone());
+    }
+    let fresh = scan_python_processes(managed_pids)?;
+    if let Ok(mut guard) = process_scan_cache().lock() {
+        *guard = Some(ProcessScanCache {
+            captured_at: Instant::now(),
+            managed_pids: managed_pids.clone(),
+            processes: fresh.clone(),
+        });
+    }
+    Ok(fresh)
+}
+
+fn current_filetime_100ns() -> u64 {
+    let dur = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO);
+    (dur.as_nanos() / 100) as u64 + 116_444_736_000_000_000
+}
+
+fn nt_query_information_process() -> Option<NtQueryInformationProcessFn> {
+    *NT_QUERY_INFO_PROCESS.get_or_init(|| {
+        let ntdll: Vec<u16> = "ntdll.dll\0".encode_utf16().collect();
+        let module = unsafe { GetModuleHandleW(ntdll.as_ptr()) };
+        if module.is_null() {
+            return None;
+        }
+        let name = CString::new("NtQueryInformationProcess").ok()?;
+        let sym = unsafe { GetProcAddress(module, name.as_ptr().cast()) }?;
+        Some(unsafe { transmute::<_, NtQueryInformationProcessFn>(sym) })
+    })
+}
+
+fn is_wow64_process_2() -> Option<IsWow64Process2Fn> {
+    *IS_WOW64_PROCESS_2.get_or_init(|| {
+        let k32: Vec<u16> = "kernel32.dll\0".encode_utf16().collect();
+        let module = unsafe { GetModuleHandleW(k32.as_ptr()) };
+        if module.is_null() {
+            return None;
+        }
+        let name = CString::new("IsWow64Process2").ok()?;
+        let sym = unsafe { GetProcAddress(module, name.as_ptr().cast()) }?;
+        Some(unsafe { transmute::<_, IsWow64Process2Fn>(sym) })
+    })
+}
+
+/// Discover all accessible running Windows processes hosting a Python runtime DLL.
+/// Scans PIDs concurrently across a bounded worker pool to keep full-system scans fast.
+pub fn scan_python_processes(managed_pids: &HashSet<u32>) -> Result<Vec<ProcessInfo>> {
+    let pids: Vec<u32> = enumerate_pids()?.into_iter().filter(|&p| p != 0).collect();
+    if pids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let now_100ns = current_filetime_100ns();
+    let workers = pids
+        .len()
+        .min(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4))
+        .clamp(1, 6);
+
+    let mut out = if workers <= 1 || pids.len() < 16 {
+        let mut items = Vec::new();
+        for pid in pids {
+            match inspect_process(pid, managed_pids.contains(&pid), now_100ns) {
+                Ok(Some(info)) => items.push(info),
+                Ok(None) => {}
+                Err(err) => debug!("Skipping PID {pid}: {err}"),
+            }
+        }
+        items
+    } else {
+        let chunk_size = pids.len().div_ceil(workers);
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = pids
+                .chunks(chunk_size)
+                .map(|chunk| {
+                    scope.spawn(move || {
+                        let mut local = Vec::new();
+                        for &pid in chunk {
+                            match inspect_process(pid, managed_pids.contains(&pid), now_100ns) {
+                                Ok(Some(info)) => local.push(info),
+                                Ok(None) => {}
+                                Err(err) => debug!("Skipping PID {pid}: {err}"),
+                            }
+                        }
+                        local
+                    })
+                })
+                .collect();
+            let mut combined = Vec::new();
+            for handle in handles {
+                if let Ok(local) = handle.join() {
+                    combined.extend(local);
+                }
+            }
+            combined
+        })
+    };
+
     // Sort debuggable processes first, then by PID.
     out.sort_by(|a, b| b.is_debuggable.cmp(&a.is_debuggable).then(a.pid.cmp(&b.pid)));
     Ok(out)
@@ -240,7 +371,7 @@ pub fn get_process_detail(pid: u32, is_managed: bool) -> Result<ProcessDetail> {
         .unwrap_or_else(|| base_name.clone());
     let arch = query_architecture_from_handle(handle.as_raw());
     let memory_bytes = query_memory_bytes(handle.as_raw());
-    let cpu_percent = query_cpu_usage_estimate(handle.as_raw());
+    let cpu_percent = query_cpu_usage_estimate(handle.as_raw(), current_filetime_100ns());
     let command_line = query_command_line_from_handle(handle.as_raw());
     let command_line_args = command_line
         .as_deref()
@@ -338,10 +469,11 @@ pub fn get_process_detail(pid: u32, is_managed: bool) -> Result<ProcessDetail> {
     })
 }
 
-fn inspect_process(pid: u32, is_managed: bool) -> Result<Option<ProcessInfo>> {
+fn inspect_process(pid: u32, is_managed: bool, now_100ns: u64) -> Result<Option<ProcessInfo>> {
     let handle = open_process_query(pid)?;
-    let modules = enumerate_modules(handle.as_raw(), pid)?;
-    let Some(py_mod) = select_best_python_module(&modules) else {
+    // Fast two-phase detection: scan module base names into a stack buffer first, avoiding
+    // full-path syscalls and heap allocations for all non-Python Windows processes.
+    let Some(py_mod) = find_best_python_module_fast(handle.as_raw(), pid)? else {
         return Ok(None);
     };
 
@@ -393,29 +525,14 @@ fn inspect_process(pid: u32, is_managed: bool) -> Result<Option<ProcessInfo>> {
         is_debuggable,
         debug_status,
         memory_bytes: query_memory_bytes(handle.as_raw()),
-        cpu_percent: query_cpu_usage_estimate(handle.as_raw()),
+        cpu_percent: query_cpu_usage_estimate(handle.as_raw(), now_100ns),
         is_embedded,
         is_managed,
     }))
 }
 
 fn query_command_line_from_handle(handle: HANDLE) -> Option<String> {
-    type NtQueryInformationProcessFn = unsafe extern "system" fn(
-        HANDLE,
-        u32,
-        *mut c_void,
-        u32,
-        *mut u32,
-    ) -> i32;
-
-    let ntdll: Vec<u16> = "ntdll.dll\0".encode_utf16().collect();
-    let module = unsafe { GetModuleHandleW(ntdll.as_ptr()) };
-    if module.is_null() {
-        return None;
-    }
-    let name = CString::new("NtQueryInformationProcess").ok()?;
-    let sym = unsafe { GetProcAddress(module, name.as_ptr().cast()) }?;
-    let func: NtQueryInformationProcessFn = unsafe { transmute(sym) };
+    let func = nt_query_information_process()?;
 
     let mut buf_size = 4096usize;
     for _ in 0..3 {
@@ -521,9 +638,9 @@ fn open_process_query(pid: u32) -> Result<OwnedHandle> {
     })
 }
 
-fn enumerate_modules(handle: HANDLE, pid: u32) -> Result<Vec<ModuleInfo>> {
+fn enumerate_raw_modules(handle: HANDLE, pid: u32) -> Result<Vec<HMODULE>> {
     let mut cap = 256usize;
-    let raw_mods = loop {
+    loop {
         let mut buf: Vec<HMODULE> = vec![ptr::null_mut(); cap];
         let mut needed: u32 = 0;
         let ok = unsafe {
@@ -549,11 +666,78 @@ fn enumerate_modules(handle: HANDLE, pid: u32) -> Result<Vec<ModuleInfo>> {
         let count = (needed as usize) / size_of::<HMODULE>();
         if count <= buf.len() || cap >= 16_384 {
             buf.truncate(count.min(buf.len()));
-            break buf;
+            return Ok(buf);
         }
         cap = count.min(16_384);
-    };
+    }
+}
 
+/// Fast Python runtime DLL matcher operating directly on UTF-16 base names without heap allocation.
+fn parse_python_dll_score_u16(units: &[u16]) -> Option<(bool, usize, u64)> {
+    // Shortest valid name is "python3.dll" (11 chars).
+    if units.len() < 11 {
+        return None;
+    }
+    const PREFIX: &[u8] = b"python";
+    const SUFFIX: &[u8] = b".dll";
+    for (i, &expected) in PREFIX.iter().enumerate() {
+        let u = units[i];
+        if u > 0x7f || (u as u8).to_ascii_lowercase() != expected {
+            return None;
+        }
+    }
+    let suffix_start = units.len() - SUFFIX.len();
+    for (i, &expected) in SUFFIX.iter().enumerate() {
+        let u = units[suffix_start + i];
+        if u > 0x7f || (u as u8).to_ascii_lowercase() != expected {
+            return None;
+        }
+    }
+    let digits = &units[PREFIX.len()..suffix_start];
+    if digits.is_empty() {
+        return None;
+    }
+    let mut numeric: u64 = 0;
+    for &u in digits {
+        if !(b'0' as u16..=b'9' as u16).contains(&u) {
+            return None;
+        }
+        numeric = numeric.saturating_mul(10).saturating_add((u - b'0' as u16) as u64);
+    }
+    Some((digits.len() >= 2, digits.len(), numeric))
+}
+
+fn find_best_python_module_fast(handle: HANDLE, pid: u32) -> Result<Option<ModuleInfo>> {
+    let raw_mods = enumerate_raw_modules(handle, pid)?;
+    let mut buf = [0u16; MAX_PATH as usize];
+    let mut best: Option<(HMODULE, (bool, usize, u64))> = None;
+
+    for m in raw_mods {
+        let len = unsafe { GetModuleBaseNameW(handle, m, buf.as_mut_ptr(), buf.len() as u32) };
+        if len == 0 {
+            continue;
+        }
+        if let Some(score) = parse_python_dll_score_u16(&buf[..len as usize]) {
+            let replace = match best {
+                None => true,
+                Some((_, b_score)) => score > b_score,
+            };
+            if replace {
+                best = Some((m, score));
+            }
+        }
+    }
+
+    let Some((best_mod, _)) = best else {
+        return Ok(None);
+    };
+    let name = query_module_base_name(handle, best_mod).unwrap_or_default();
+    let path = query_module_full_path(handle, best_mod).unwrap_or_else(|| name.clone());
+    Ok(Some(ModuleInfo { name, path }))
+}
+
+fn enumerate_modules(handle: HANDLE, pid: u32) -> Result<Vec<ModuleInfo>> {
+    let raw_mods = enumerate_raw_modules(handle, pid)?;
     let mut out = Vec::with_capacity(raw_mods.len());
     for m in raw_mods {
         if let Some(name) = query_module_base_name(handle, m) {
@@ -595,7 +779,7 @@ fn query_memory_bytes(handle: HANDLE) -> u64 {
     }
 }
 
-fn query_cpu_usage_estimate(handle: HANDLE) -> f32 {
+fn query_cpu_usage_estimate(handle: HANDLE, now_100ns: u64) -> f32 {
     let mut creation: FILETIME = unsafe { zeroed() };
     let mut exit: FILETIME = unsafe { zeroed() };
     let mut kernel: FILETIME = unsafe { zeroed() };
@@ -605,8 +789,6 @@ fn query_cpu_usage_estimate(handle: HANDLE) -> f32 {
         return 0.0;
     }
     let total_cpu_100ns = filetime_to_u64(kernel) + filetime_to_u64(user);
-    let now_100ns = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0) as u64 / 100
-        + 116_444_736_000_000_000;
     let start_100ns = filetime_to_u64(creation);
     if now_100ns > start_100ns {
         let elapsed = (now_100ns - start_100ns) as f64;
@@ -664,15 +846,7 @@ fn query_architecture_from_handle(handle: HANDLE) -> Architecture {
 }
 
 fn try_is_wow64_process2(handle: HANDLE) -> Option<Architecture> {
-    type IsWow64Process2Fn = unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> BOOL;
-    let k32: Vec<u16> = "kernel32.dll\0".encode_utf16().collect();
-    let module = unsafe { GetModuleHandleW(k32.as_ptr()) };
-    if module.is_null() {
-        return None;
-    }
-    let name = CString::new("IsWow64Process2").ok()?;
-    let sym = unsafe { GetProcAddress(module, name.as_ptr().cast()) }?;
-    let func: IsWow64Process2Fn = unsafe { transmute(sym) };
+    let func = is_wow64_process_2()?;
 
     let mut proc_machine: u16 = 0;
     let mut native_machine: u16 = 0;

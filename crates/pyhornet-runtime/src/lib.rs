@@ -1,13 +1,15 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use pyhornet_core::config::app_data_dir;
 use pyhornet_core::process::Architecture;
 use pyhornet_core::runtime::PythonRuntimeInfo;
 use pyhornet_core::script::ScriptExecutionResult;
 use pyhornet_core::{hidden_command, PyHornetError, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tracing::debug;
 
 const PROBE_SNIPPET: &str = r#"import importlib.util, json, os, platform, site, sys
@@ -42,8 +44,171 @@ struct ProbeOutput {
     has_pip: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedRuntimeEntry {
+    file_size: u64,
+    mtime_secs: u64,
+    info: PythonRuntimeInfo,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct DiskRuntimeCache {
+    version: u32,
+    entries: BTreeMap<String, CachedRuntimeEntry>,
+    #[serde(default)]
+    last_scan_secs: u64,
+    #[serde(default)]
+    last_candidates: Vec<(String, String)>,
+}
+
+const RUNTIME_CACHE_VERSION: u32 = 1;
+const CANDIDATE_LIST_TTL_SECS: u64 = 30;
+
+static MEM_RUNTIME_CACHE: OnceLock<Mutex<Option<(Instant, Vec<PathBuf>, Vec<PythonRuntimeInfo>)>>> =
+    OnceLock::new();
+
+fn mem_runtime_cache() -> &'static Mutex<Option<(Instant, Vec<PathBuf>, Vec<PythonRuntimeInfo>)>> {
+    MEM_RUNTIME_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn runtime_cache_path() -> PathBuf {
+    app_data_dir().join("cache").join("runtimes.json")
+}
+
+fn unix_secs_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs()
+}
+
+fn file_signature(path: &Path) -> Option<(u64, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    let mtime_secs = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    Some((meta.len(), mtime_secs))
+}
+
+fn load_disk_cache() -> DiskRuntimeCache {
+    let path = runtime_cache_path();
+    let Ok(raw) = fs::read_to_string(path) else {
+        return DiskRuntimeCache {
+            version: RUNTIME_CACHE_VERSION,
+            ..Default::default()
+        };
+    };
+    match serde_json::from_str::<DiskRuntimeCache>(&raw) {
+        Ok(c) if c.version == RUNTIME_CACHE_VERSION => c,
+        _ => DiskRuntimeCache {
+            version: RUNTIME_CACHE_VERSION,
+            ..Default::default()
+        },
+    }
+}
+
+fn save_disk_cache(cache: &DiskRuntimeCache) {
+    let path = runtime_cache_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string(cache) {
+        let tmp = path.with_extension("json.tmp");
+        if fs::write(&tmp, json).is_ok() {
+            let _ = fs::rename(&tmp, &path);
+        }
+    }
+}
+
+/// Clear both in-memory and disk runtime discovery caches.
+pub fn invalidate_runtime_cache() {
+    if let Ok(mut guard) = mem_runtime_cache().lock() {
+        *guard = None;
+    }
+    let _ = fs::remove_file(runtime_cache_path());
+}
+
 /// Discover installed Python interpreters on Windows without mutating system PATH or Python.
+/// Reuses an in-memory + mtime-validated disk cache so repeat CLI and Studio invocations avoid
+/// respawning `py -0p`, `where.exe`, and `python.exe -I -c ...` probes for unchanged runtimes.
 pub fn discover_runtimes(extra_search_roots: &[PathBuf]) -> Vec<PythonRuntimeInfo> {
+    if let Ok(guard) = mem_runtime_cache().lock()
+        && let Some((captured, roots, list)) = guard.as_ref()
+        && captured.elapsed() <= Duration::from_secs(CANDIDATE_LIST_TTL_SECS)
+        && roots.as_slice() == extra_search_roots
+    {
+        return list.clone();
+    }
+
+    let mut disk_cache = load_disk_cache();
+    let now_secs = unix_secs_now();
+
+    // Reuse cached candidate paths briefly for the default search roots so CLI `doctor` / `runtimes`
+    // avoid spawning `py -0p` and `where.exe` on every call while still validating file signatures.
+    let candidates: Vec<(PathBuf, String)> = if extra_search_roots.is_empty()
+        && !disk_cache.last_candidates.is_empty()
+        && now_secs.saturating_sub(disk_cache.last_scan_secs) <= CANDIDATE_LIST_TTL_SECS
+        && disk_cache
+            .last_candidates
+            .iter()
+            .all(|(p, _)| Path::new(p).is_file())
+    {
+        disk_cache
+            .last_candidates
+            .iter()
+            .map(|(p, s)| (PathBuf::from(p), s.clone()))
+            .collect()
+    } else {
+        let fresh = collect_candidates(extra_search_roots);
+        if extra_search_roots.is_empty() {
+            disk_cache.last_scan_secs = now_secs;
+            disk_cache.last_candidates = fresh
+                .iter()
+                .map(|(p, s)| (p.to_string_lossy().into_owned(), s.clone()))
+                .collect();
+        }
+        fresh
+    };
+
+    let result = resolve_candidates_with_cache(candidates, &mut disk_cache);
+    save_disk_cache(&disk_cache);
+
+    if let Ok(mut guard) = mem_runtime_cache().lock() {
+        *guard = Some((Instant::now(), extra_search_roots.to_vec(), result.clone()));
+    }
+    result
+}
+
+/// Force a full uncached runtime scan (re-spawning `py -0p`, `where.exe`, and probes).
+pub fn discover_runtimes_uncached(extra_search_roots: &[PathBuf]) -> Vec<PythonRuntimeInfo> {
+    let candidates = collect_candidates(extra_search_roots);
+    let mut disk_cache = DiskRuntimeCache {
+        version: RUNTIME_CACHE_VERSION,
+        last_scan_secs: unix_secs_now(),
+        last_candidates: if extra_search_roots.is_empty() {
+            candidates
+                .iter()
+                .map(|(p, s)| (p.to_string_lossy().into_owned(), s.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        },
+        entries: BTreeMap::new(),
+    };
+    let result = resolve_candidates_with_cache(candidates, &mut disk_cache);
+    if extra_search_roots.is_empty() {
+        save_disk_cache(&disk_cache);
+    }
+    if let Ok(mut guard) = mem_runtime_cache().lock() {
+        *guard = Some((Instant::now(), extra_search_roots.to_vec(), result.clone()));
+    }
+    result
+}
+
+fn collect_candidates(extra_search_roots: &[PathBuf]) -> Vec<(PathBuf, String)> {
     let mut candidates: Vec<(PathBuf, String)> = Vec::new();
 
     // 1. Windows Python Launcher (`py -0p`)
@@ -97,9 +262,17 @@ pub fn discover_runtimes(extra_search_roots: &[PathBuf]) -> Vec<PythonRuntimeInf
         }
     }
 
-    // Deduplicate by normalized lowercase path and probe each interpreter.
+    candidates
+}
+
+fn resolve_candidates_with_cache(
+    candidates: Vec<(PathBuf, String)>,
+    disk_cache: &mut DiskRuntimeCache,
+) -> Vec<PythonRuntimeInfo> {
+    // Deduplicate by normalized lowercase path and serve valid hits from cache.
     let mut seen = HashSet::new();
     let mut discovered = Vec::new();
+    let mut to_probe: Vec<(String, PathBuf, String, Option<(u64, u64)>)> = Vec::new();
 
     for (path, source) in candidates {
         if !path.is_file() {
@@ -107,12 +280,72 @@ pub fn discover_runtimes(extra_search_roots: &[PathBuf]) -> Vec<PythonRuntimeInf
         }
         let canonical = fs::canonicalize(&path).unwrap_or(path);
         let key = canonical.to_string_lossy().to_ascii_lowercase();
-        if !seen.insert(key) {
+        if !seen.insert(key.clone()) {
             continue;
         }
+        let sig = file_signature(&canonical);
+        if let Some((size, mtime)) = sig
+            && let Some(cached) = disk_cache.entries.get(&key)
+            && cached.file_size == size
+            && cached.mtime_secs == mtime
+        {
+            let mut info = cached.info.clone();
+            info.discovery_source = source;
+            discovered.push(info);
+            continue;
+        }
+        to_probe.push((key, canonical, source, sig));
+    }
+
+    // Probe uncached interpreters in parallel when more than one needs probing.
+    if to_probe.len() == 1 {
+        let (key, canonical, source, sig) = to_probe.remove(0);
         match probe_interpreter(&canonical, &source) {
-            Ok(info) => discovered.push(info),
+            Ok(info) => {
+                if let Some((size, mtime)) = sig {
+                    disk_cache.entries.insert(
+                        key,
+                        CachedRuntimeEntry {
+                            file_size: size,
+                            mtime_secs: mtime,
+                            info: info.clone(),
+                        },
+                    );
+                }
+                discovered.push(info);
+            }
             Err(err) => debug!("Skipping interpreter '{}': {err}", canonical.display()),
+        }
+    } else if !to_probe.is_empty() {
+        let probed: Vec<_> = std::thread::scope(|scope| {
+            let handles: Vec<_> = to_probe
+                .into_iter()
+                .map(|(key, canonical, source, sig)| {
+                    scope.spawn(move || {
+                        let res = probe_interpreter(&canonical, &source);
+                        (key, canonical, sig, res)
+                    })
+                })
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+        for (key, canonical, sig, res) in probed {
+            match res {
+                Ok(info) => {
+                    if let Some((size, mtime)) = sig {
+                        disk_cache.entries.insert(
+                            key,
+                            CachedRuntimeEntry {
+                                file_size: size,
+                                mtime_secs: mtime,
+                                info: info.clone(),
+                            },
+                        );
+                    }
+                    discovered.push(info);
+                }
+                Err(err) => debug!("Skipping interpreter '{}': {err}", canonical.display()),
+            }
         }
     }
 

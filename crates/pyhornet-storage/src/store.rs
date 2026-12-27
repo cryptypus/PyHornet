@@ -694,6 +694,65 @@ impl Storage {
             .map_err(|e| PyHornetError::Storage(e.to_string()))?;
         Ok(changed > 0)
     }
+
+    // ---- Batch & Maintenance Helpers ----
+
+    /// Insert a batch of runtime events inside a single SQLite transaction using a prepared statement.
+    pub fn append_events_batch(&self, events: &[RuntimeEvent]) -> Result<usize> {
+        if events.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| PyHornetError::Storage(format!("failed to start event batch tx: {e}")))?;
+        {
+            let mut stmt = tx
+                .prepare_cached(
+                    "INSERT OR REPLACE INTO event_logs (id, timestamp, category, severity, pid, payload_json)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                )
+                .map_err(|e| PyHornetError::Storage(e.to_string()))?;
+            for ev in events {
+                let json = serde_json::to_string(ev)?;
+                let category = serde_json::to_string(&ev.category)?;
+                let severity = serde_json::to_string(&ev.severity)?;
+                stmt.execute(params![ev.id, ev.timestamp, category, severity, ev.pid, json])
+                    .map_err(|e| PyHornetError::Storage(e.to_string()))?;
+            }
+        }
+        tx.commit()
+            .map_err(|e| PyHornetError::Storage(format!("failed to commit event batch tx: {e}")))?;
+        Ok(events.len())
+    }
+
+    /// Delete obsolete event log entries, keeping only the newest `keep_latest` rows.
+    pub fn prune_old_events(&self, keep_latest: usize) -> Result<usize> {
+        let conn = self.lock_conn()?;
+        let deleted = conn
+            .execute(
+                "DELETE FROM event_logs WHERE id NOT IN (
+                    SELECT id FROM event_logs ORDER BY timestamp DESC LIMIT ?1
+                 )",
+                params![keep_latest as i64],
+            )
+            .map_err(|e| PyHornetError::Storage(e.to_string()))?;
+        Ok(deleted)
+    }
+
+    /// Delete obsolete injection history rows, keeping only the newest `keep_latest` rows.
+    pub fn prune_injection_history(&self, keep_latest: usize) -> Result<usize> {
+        let conn = self.lock_conn()?;
+        let deleted = conn
+            .execute(
+                "DELETE FROM injection_history WHERE execution_id NOT IN (
+                    SELECT execution_id FROM injection_history ORDER BY timestamp DESC LIMIT ?1
+                 )",
+                params![keep_latest as i64],
+            )
+            .map_err(|e| PyHornetError::Storage(e.to_string()))?;
+        Ok(deleted)
+    }
 }
 
 fn configure_connection(conn: &mut Connection) -> Result<()> {
@@ -701,7 +760,10 @@ fn configure_connection(conn: &mut Connection) -> Result<()> {
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
          PRAGMA foreign_keys = ON;
-         PRAGMA busy_timeout = 5000;",
+         PRAGMA busy_timeout = 5000;
+         PRAGMA cache_size = -8000;
+         PRAGMA temp_store = MEMORY;
+         PRAGMA mmap_size = 67108864;",
     )
     .map_err(|e| PyHornetError::Storage(format!("failed to configure SQLite PRAGMAs: {e}")))
 }
@@ -722,11 +784,11 @@ mod tests {
         ));
         {
             let store = Storage::open(&db_path).unwrap();
-            assert_eq!(store.schema_version().unwrap(), 3);
+            assert_eq!(store.schema_version().unwrap(), 4);
         }
         {
             let reopened = Storage::open(&db_path).unwrap();
-            assert_eq!(reopened.schema_version().unwrap(), 3);
+            assert_eq!(reopened.schema_version().unwrap(), 4);
         }
         let _ = fs::remove_file(&db_path);
         let _ = fs::remove_file(db_path.with_extension("db-wal"));
