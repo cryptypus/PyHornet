@@ -53,6 +53,12 @@
 
 ## Screenshots
 
+### Runtime Inspector
+![Runtime Inspector](assets/screenshots/studio-inspector.png)
+
+### Live Memory Scanner
+![Live Memory Scanner](assets/screenshots/studio-memory.png)
+
 ### Runtime Injection
 ![Runtime Injection](assets/screenshots/studio-injection.png)
 
