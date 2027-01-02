@@ -62,7 +62,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 pyhornet-core = { path = "crates/pyhornet-core" }
 pyhornet-storage = { path = "crates/pyhornet-storage" }
